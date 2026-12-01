@@ -54,7 +54,7 @@
          self-contained libvips builds for every supported RID, so containers need no apt
          packages. Replaced ImageSharp, whose only patched release (4.x) needs a licence key. -->
     <PackageReference Include="NetVips" Version="3.2.0" />
-    <PackageReference Include="NetVips.Native" Version="8.18.7" />
+    <PackageReference Include="NetVips.Native" Version="8.18.8" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
     <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
