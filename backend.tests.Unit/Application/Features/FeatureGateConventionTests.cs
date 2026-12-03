@@ -1,6 +1,7 @@
 using System.Reflection;
 
 using backend.main.application.features;
+using backend.main.features.clubs.moderation;
 
 using FluentAssertions;
 
@@ -44,6 +45,22 @@ public class FeatureGateConventionTests
         application.Controllers.Should().ContainSingle();
         controller.Actions.Select(action => action.ActionMethod.Name)
             .Should().Equal(nameof(MixedController.EnabledAction));
+    }
+
+    [Fact]
+    public void Apply_ShouldRemoveTheClubModerationLog_WhenClubsAreDisabled()
+    {
+        var application = new ApplicationModel();
+        application.Controllers.Add(CreateControllerModel<ClubModerationController>());
+
+        var convention = new FeatureGateConvention(CreateEvaluator(new Dictionary<string, bool>
+        {
+            [FeatureFlagKeys.Clubs] = false
+        }));
+
+        convention.Apply(application);
+
+        application.Controllers.Should().BeEmpty("the moderation log exposes club content, so it follows the clubs flag");
     }
 
     private static ControllerModel CreateControllerModel<TController>()

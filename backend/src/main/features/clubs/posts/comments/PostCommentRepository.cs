@@ -120,7 +120,7 @@ public sealed class PostCommentRepository : IPostCommentRepository
         return comment;
     }
 
-    public async Task<PostComment?> SoftDeleteAsync(int id)
+    public async Task<PostComment?> SoftDeleteAsync(int id, Action? onDeleted = null)
     {
         // The context is configured with EnableRetryOnFailure, and that execution strategy
         // refuses a user-initiated transaction unless the whole unit runs through it.
@@ -128,27 +128,35 @@ public sealed class PostCommentRepository : IPostCommentRepository
         return await strategy.ExecuteAsync<PostComment?>(async () =>
         {
             await using var transaction = await _context.Database.BeginTransactionAsync();
-            var comment = await _context.PostComments.FindAsync(id);
-            if (comment is null)
-                return null;
 
-            if (!comment.IsDeleted)
+            // Claim the deletion with one conditional update. Of two concurrent deletes only one
+            // changes the row, and only that one removes the reactions and runs onDeleted, so a
+            // moderation entry staged there is written once and only for a real removal.
+            DateTime? deletedAt = DateTime.UtcNow;
+            var claimed = await _context.PostComments
+                .Where(item => item.Id == id && !item.IsDeleted)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(item => item.IsDeleted, true)
+                    .SetProperty(item => item.DeletedAt, deletedAt)
+                    .SetProperty(item => item.UpdatedAt, deletedAt.Value)
+                    .SetProperty(item => item.Content, string.Empty));
+
+            if (claimed > 0)
             {
-                comment.IsDeleted = true;
-                comment.DeletedAt = DateTime.UtcNow;
-                comment.UpdatedAt = comment.DeletedAt.Value;
-                comment.Content = string.Empty;
+                await _context.PostCommentReactions
+                    .Where(reaction => reaction.CommentId == id)
+                    .ExecuteDeleteAsync();
+                onDeleted?.Invoke();
+                await _context.SaveChangesAsync();
             }
 
-            // Outside the guard on purpose: a retried attempt finds the entity already
-            // mutated in the change tracker, and this delete is idempotent either way.
-            await _context.PostCommentReactions
-                .Where(reaction => reaction.CommentId == id)
-                .ExecuteDeleteAsync();
-            await _context.SaveChangesAsync();
+            // Read back without tracking: an instance loaded earlier in the request is stale now.
+            var current = await _context.PostComments
+                .AsNoTracking()
+                .FirstOrDefaultAsync(item => item.Id == id);
 
             await transaction.CommitAsync();
-            return comment;
+            return current;
         });
     }
 

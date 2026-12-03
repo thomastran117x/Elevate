@@ -12,6 +12,7 @@ import {
   normalizeClubDiscussion,
   normalizeClubDiscussionsPagedData,
 } from '../models/club-discussion.types';
+import { moderationReasonOptions } from './moderation-reason';
 
 export interface ClubDiscussionMutation {
   title: string;
@@ -71,10 +72,15 @@ export class ClubDiscussionsService {
       .pipe(map((response) => this.mapDiscussion(response)));
   }
 
-  deleteDiscussion(clubId: number, discussionId: number): Observable<ApiEnvelope<unknown>> {
+  /** `reason` is required by the server when the caller is removing someone else's discussion. */
+  deleteDiscussion(
+    clubId: number,
+    discussionId: number,
+    reason?: string,
+  ): Observable<ApiEnvelope<unknown>> {
     return this.api.delete<ApiEnvelope<unknown>>(
       `${this.base}/${clubId}/discussions/${discussionId}`,
-      { withCredentials: true },
+      { withCredentials: true, ...moderationReasonOptions(reason) },
     );
   }
 

@@ -1,5 +1,6 @@
 using backend.main.application.security.authorization;
 using backend.main.features.cache;
+using backend.main.features.clubs.moderation;
 using backend.main.features.clubs.posts.comments;
 using backend.main.features.clubs.posts.search;
 using backend.main.features.profile;
@@ -29,6 +30,7 @@ namespace backend.main.features.clubs.posts
         private readonly IClubPostSearchOutboxWriter _outboxWriter;
         private readonly IUserRepository _userRepository;
         private readonly IRefreshAheadCache _cache;
+        private readonly IClubModerationLog _moderationLog;
 
         public ClubPostService(
             AppDatabaseContext db,
@@ -38,7 +40,8 @@ namespace backend.main.features.clubs.posts
             IClubPostSearchService searchService,
             IClubPostSearchOutboxWriter outboxWriter,
             IUserRepository userRepository,
-            IRefreshAheadCache cache)
+            IRefreshAheadCache cache,
+            IClubModerationLog moderationLog)
         {
             _db = db;
             _postRepository = postRepository;
@@ -48,6 +51,7 @@ namespace backend.main.features.clubs.posts
             _outboxWriter = outboxWriter;
             _userRepository = userRepository;
             _cache = cache;
+            _moderationLog = moderationLog;
         }
 
         public const string ReadAnonymousMessage = "Authentication is required to view posts for a private club.";
@@ -55,16 +59,19 @@ namespace backend.main.features.clubs.posts
         public const string CreateForbiddenMessage = "You are not allowed to create posts for this club.";
         public const string UpdateForbiddenMessage = "You are not allowed to update this post.";
         public const string DeleteForbiddenMessage = "You are not allowed to delete this post.";
+        public const string PinForbiddenMessage = "Only the club's managers and owner can pin or unpin posts.";
 
         public async Task<ClubPost> CreateAsync(int clubId, int userId, string userRole, string title, string content, PostType postType, bool isPinned)
         {
             await EnsureStaffAsync(clubId, userId, userRole, CreateForbiddenMessage);
+            if (isPinned)
+                await EnsureCanPinAsync(clubId, userId, userRole);
 
             // The entity is built inside the retryable unit on purpose. An execution-strategy
             // retry re-runs this delegate, and reusing an instance from a previous attempt
             // would re-Add an entity the change tracker already knows, inserting a duplicate
             // row and staging the outbox entry twice.
-            return await ExecuteInTransactionAsync(async () =>
+            return await _db.ExecuteInTransactionAsync(async () =>
             {
                 var created = await _postRepository.CreateAsync(new ClubPost
                 {
@@ -143,17 +150,51 @@ namespace backend.main.features.clubs.posts
             return (resultPosts, totalCount, ResponseSource.Database, await FetchAuthorLookupAsync(resultPosts));
         }
 
-        public async Task<ClubPost> UpdateAsync(int clubId, int postId, int userId, string userRole, string title, string content, PostType postType, bool isPinned)
+        public async Task<ClubPost> UpdateAsync(
+            int clubId, int postId, int userId, string userRole, string title, string content, PostType postType, bool isPinned,
+            string? moderationReason = null)
         {
-            var post = await _postRepository.GetByIdAsync(postId)
+            var existing = await _postRepository.GetByIdAsync(postId)
                 ?? throw new ResourceNotFoundException($"Post with ID {postId} was not found.");
 
-            if (post.ClubId != clubId)
+            if (existing.ClubId != clubId)
                 throw new ResourceNotFoundException($"Post with ID {postId} was not found.");
 
             await EnsureStaffAsync(clubId, userId, userRole, UpdateForbiddenMessage);
+            var resource = ContentOf(existing);
+            var decision = await _authorizer.AuthorizeContentAsync(
+                ResourceActor.User(userId, userRole),
+                Permissions.PostManage,
+                resource,
+                new PermissionMessages(UpdateForbiddenMessage));
 
-            var updated = await ExecuteInTransactionAsync(async () =>
+            var pinChanged = existing.IsPinned != isPinned;
+            if (pinChanged)
+                await EnsureCanPinAsync(clubId, userId, userRole);
+
+            // A moderator's save is logged only when it changes something, and only then is the
+            // reason read: an author's own edit never uses it.
+            var contentChanged = existing.Title != title || existing.Content != content || existing.PostType != postType;
+            var entries = new List<ClubModerationAction>();
+            if (decision.IsModeration && (contentChanged || pinChanged))
+            {
+                // An edit and a pin change made in one save are two actions, and each is logged.
+                var reason = ClubModeration.OptionalReason(moderationReason);
+                if (contentChanged)
+                {
+                    entries.Add(ClubModeration.Entry(
+                        resource, userId, decision, ClubModerationActionTypes.Edit, existing.Title, reason));
+                }
+                if (pinChanged)
+                {
+                    entries.Add(ClubModeration.Entry(
+                        resource, userId, decision,
+                        isPinned ? ClubModerationActionTypes.Pin : ClubModerationActionTypes.Unpin,
+                        existing.Title, reason));
+                }
+            }
+
+            var updated = await _db.ExecuteInTransactionAsync(async () =>
             {
                 var post = await _postRepository.UpdateAsync(postId, new ClubPost
                 {
@@ -163,6 +204,11 @@ namespace backend.main.features.clubs.posts
                     IsPinned = isPinned
                 }) ?? throw new ResourceNotFoundException($"Post with ID {postId} was not found.");
 
+                // Staged after the write succeeds. The entries are built once, outside this
+                // retryable unit, so an execution-strategy retry re-stages the same instances
+                // instead of adding new ones.
+                foreach (var entry in entries)
+                    _moderationLog.Stage(entry);
                 _outboxWriter.StageUpsert(post);
                 await _db.SaveChangesAsync();
                 return post;
@@ -175,7 +221,7 @@ namespace backend.main.features.clubs.posts
             return updated;
         }
 
-        public async Task DeleteAsync(int clubId, int postId, int userId, string userRole)
+        public async Task DeleteAsync(int clubId, int postId, int userId, string userRole, string? reason = null)
         {
             var post = await _postRepository.GetByIdAsync(postId)
                 ?? throw new ResourceNotFoundException($"Post with ID {postId} was not found.");
@@ -184,16 +230,34 @@ namespace backend.main.features.clubs.posts
                 throw new ResourceNotFoundException($"Post with ID {postId} was not found.");
 
             await EnsureStaffAsync(clubId, userId, userRole, DeleteForbiddenMessage);
+            var resource = ContentOf(post);
+            var decision = await _authorizer.AuthorizeContentAsync(
+                ResourceActor.User(userId, userRole),
+                Permissions.PostManage,
+                resource,
+                new PermissionMessages(DeleteForbiddenMessage));
+            var entry = decision.IsModeration
+                ? ClubModeration.Entry(
+                    resource, userId, decision, ClubModerationActionTypes.Remove, post.Title, ClubModeration.RequireReason(reason))
+                : null;
 
-            await ExecuteInTransactionAsync(async () =>
+            var deleted = await _db.ExecuteInTransactionAsync(async () =>
             {
-                await _postRepository.DeleteAsync(postId);
+                // Someone else may have deleted it since it was read; then nothing is recorded.
+                if (!await _postRepository.DeleteAsync(postId))
+                    return false;
+
+                // Built once outside this retryable unit, so a retry re-stages the same entry.
+                if (entry is not null)
+                    _moderationLog.Stage(entry);
                 _outboxWriter.StageDelete(postId);
                 await _db.SaveChangesAsync();
                 return true;
             });
 
             await _cache.RemoveAsync(PostCacheKey(postId));
+            if (!deleted)
+                throw new ResourceNotFoundException($"Post with ID {postId} was not found.");
         }
 
         private Task EnsureCanReadAsync(int clubId, int? userId, string? userRole) =>
@@ -203,14 +267,24 @@ namespace backend.main.features.clubs.posts
                 new ClubResource(clubId),
                 new PermissionMessages(ReadForbiddenMessage, ReadAnonymousMessage));
 
-        // Known deviation recorded in the matrix: any staff member, volunteers included, may
-        // create, edit, pin and delete any post.
+        // Any staff member may post. Changing a post also needs post.manage: its author while still
+        // staff, or a manager, the owner or an admin. Pinning is for managers, the owner and admins.
         private Task EnsureStaffAsync(int clubId, int userId, string userRole, string message) =>
             _authorizer.EnsureAsync(
                 ResourceActor.User(userId, userRole),
                 Permissions.ClubStaffAccess,
                 new ClubResource(clubId),
                 new PermissionMessages(message));
+
+        private Task EnsureCanPinAsync(int clubId, int userId, string userRole) =>
+            _authorizer.EnsureAsync(
+                ResourceActor.User(userId, userRole),
+                Permissions.ClubManage,
+                new ClubResource(clubId),
+                new PermissionMessages(PinForbiddenMessage));
+
+        private static ClubContentResource ContentOf(ClubPost post) =>
+            new(post.ClubId, ClubModerationContentTypes.Post, post.Id, post.UserId);
 
         public async Task<(List<ClubPost> Items, int TotalCount, string Source)> GetAllAdminAsync(
             string? search, PostSortBy sortBy, int page, int pageSize)
@@ -246,33 +320,6 @@ namespace backend.main.features.clubs.posts
             await PopulateCommentCountsAsync(items);
 
             return (items, totalCount, ResponseSource.Database);
-        }
-
-        /// <summary>
-        /// Runs a unit of work in a transaction through the context's execution strategy.
-        /// </summary>
-        /// <remarks>
-        /// The context enables retry-on-failure, and that strategy rejects a user-initiated
-        /// transaction unless the whole unit runs through it. Mirrors ClubService's helper.
-        /// </remarks>
-        private async Task<T> ExecuteInTransactionAsync<T>(Func<Task<T>> action)
-        {
-            var strategy = _db.Database.CreateExecutionStrategy();
-            return await strategy.ExecuteAsync(async () =>
-            {
-                await using var transaction = await _db.Database.BeginTransactionAsync();
-                try
-                {
-                    var result = await action();
-                    await transaction.CommitAsync();
-                    return result;
-                }
-                catch
-                {
-                    await transaction.RollbackAsync();
-                    throw;
-                }
-            });
         }
 
         private async Task<Dictionary<int, UserListRecord>> FetchAuthorLookupAsync(List<ClubPost> posts)

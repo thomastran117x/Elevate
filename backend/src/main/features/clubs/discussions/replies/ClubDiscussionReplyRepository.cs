@@ -120,7 +120,7 @@ public sealed class ClubDiscussionReplyRepository : IClubDiscussionReplyReposito
         return reply;
     }
 
-    public async Task<ClubDiscussionReply?> SoftDeleteAsync(int id)
+    public async Task<ClubDiscussionReply?> SoftDeleteAsync(int id, Action? onDeleted = null)
     {
         // The context is configured with EnableRetryOnFailure, and that execution strategy
         // refuses a user-initiated transaction unless the whole unit runs through it.
@@ -128,27 +128,35 @@ public sealed class ClubDiscussionReplyRepository : IClubDiscussionReplyReposito
         return await strategy.ExecuteAsync<ClubDiscussionReply?>(async () =>
         {
             await using var transaction = await _context.Database.BeginTransactionAsync();
-            var reply = await _context.ClubDiscussionReplies.FindAsync(id);
-            if (reply is null)
-                return null;
 
-            if (!reply.IsDeleted)
+            // Claim the deletion with one conditional update. Of two concurrent deletes only one
+            // changes the row, and only that one removes the reactions and runs onDeleted, so a
+            // moderation entry staged there is written once and only for a real removal.
+            DateTime? deletedAt = DateTime.UtcNow;
+            var claimed = await _context.ClubDiscussionReplies
+                .Where(item => item.Id == id && !item.IsDeleted)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(item => item.IsDeleted, true)
+                    .SetProperty(item => item.DeletedAt, deletedAt)
+                    .SetProperty(item => item.UpdatedAt, deletedAt.Value)
+                    .SetProperty(item => item.Content, string.Empty));
+
+            if (claimed > 0)
             {
-                reply.IsDeleted = true;
-                reply.DeletedAt = DateTime.UtcNow;
-                reply.UpdatedAt = reply.DeletedAt.Value;
-                reply.Content = string.Empty;
+                await _context.ClubDiscussionReplyReactions
+                    .Where(reaction => reaction.ReplyId == id)
+                    .ExecuteDeleteAsync();
+                onDeleted?.Invoke();
+                await _context.SaveChangesAsync();
             }
 
-            // Outside the guard on purpose: a retried attempt finds the entity already
-            // mutated in the change tracker, and this delete is idempotent either way.
-            await _context.ClubDiscussionReplyReactions
-                .Where(r => r.ReplyId == id)
-                .ExecuteDeleteAsync();
-            await _context.SaveChangesAsync();
+            // Read back without tracking: an instance loaded earlier in the request is stale now.
+            var current = await _context.ClubDiscussionReplies
+                .AsNoTracking()
+                .FirstOrDefaultAsync(item => item.Id == id);
 
             await transaction.CommitAsync();
-            return reply;
+            return current;
         });
     }
 

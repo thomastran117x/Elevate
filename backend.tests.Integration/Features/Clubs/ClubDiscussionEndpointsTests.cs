@@ -311,7 +311,8 @@ public class ClubDiscussionEndpointsTests
             outsiderSession.AccessToken));
         foreignDelete.StatusCode.Should().Be(HttpStatusCode.Forbidden);
 
-        // A club mismatch reads as "not found", not "forbidden".
+        // A club mismatch reads as "not found", not "forbidden". The other club is public, so the
+        // member passes its participation check and reaches the club comparison.
         var otherClubId = await CreateClubAsync(app, ownerSession.AccessToken, "Unrelated Club");
         var mismatched = await app.Client.SendAsync(CreateAuthorizedRequest(
             HttpMethod.Delete,
