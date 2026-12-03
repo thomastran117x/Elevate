@@ -535,6 +535,27 @@ public class ClubPostServiceTests
     }
 
     [Fact]
+    public async Task UpdateAsync_ShouldLogBothAnEditAndAPin_WhenOneSaveDoesBoth()
+    {
+        await using var harness = await ClubPostServiceHarness.CreateAsync();
+        harness.Access.Manager(harness.ClubId, harness.UserId);
+        harness.PostRepositoryMock
+            .Setup(repo => repo.GetByIdAsync(harness.PostId))
+            .ReturnsAsync(harness.BuildPost(userId: harness.SecondUserId, title: "Original"));
+        harness.PostRepositoryMock
+            .Setup(repo => repo.UpdateAsync(harness.PostId, It.IsAny<ClubPost>()))
+            .ReturnsAsync(harness.BuildPost(userId: harness.SecondUserId, title: "Corrected", isPinned: true));
+
+        await harness.Service.UpdateAsync(
+            harness.ClubId, harness.PostId, harness.UserId, harness.UserRole,
+            "Corrected", "Post content", PostType.General, true, "Important");
+
+        harness.Staged.Select(entry => entry.Action).Should().Equal(
+            ClubModerationActionTypes.Edit, ClubModerationActionTypes.Pin);
+        harness.Staged.Should().OnlyContain(entry => entry.Reason == "Important" && entry.ContentSnapshot == "Original");
+    }
+
+    [Fact]
     public async Task UpdateAsync_ShouldNotLog_WhenAModeratorSavesWithoutChangingAnything()
     {
         await using var harness = await ClubPostServiceHarness.CreateAsync();

@@ -33,7 +33,7 @@ public static class ClubModeration
         CancellationToken cancellationToken = default)
     {
         var decision = await authorizer.EnsureAsync(actor, permission, content, messages, cancellationToken);
-        return new ModerationDecision(actor.UserId != content.AuthorUserId, RoleOf(actor, decision.Held));
+        return new ModerationDecision(actor.UserId != content.AuthorUserId, RoleOf(permission, decision.Held));
     }
 
     /// <summary>The trimmed reason for removing someone else's content; one is required.</summary>
@@ -99,14 +99,26 @@ public static class ClubModeration
         return trimmed[..cut] + "…";
     }
 
-    private static string RoleOf(ResourceActor actor, ResourceRelationship held)
+    /// <summary>
+    /// The capacity that allowed the action: the caller's club role when that role alone passes
+    /// the permission, otherwise Admin. An admin who owns the club is logged as its owner, while
+    /// an admin who is only a volunteer there, removing the owner's content, is logged as Admin,
+    /// since a volunteer could not have done it.
+    /// </summary>
+    private static string RoleOf(Permission permission, ResourceRelationship held)
     {
-        if (held.HasFlag(ResourceRelationship.Owner))
-            return ClubModerationRoles.Owner;
-        if (held.HasFlag(ResourceRelationship.Manager))
-            return ClubModerationRoles.Manager;
-        if (held.HasFlag(ResourceRelationship.Volunteer))
-            return ClubModerationRoles.Volunteer;
-        return actor.IsAdmin ? ClubModerationRoles.Admin : string.Empty;
+        var clubRoleSuffices = PermissionDecision
+            .Decide(permission, held & ~ResourceRelationship.Admin, resourceIsPublic: false)
+            .IsAllowed;
+        if (clubRoleSuffices)
+        {
+            if (held.HasFlag(ResourceRelationship.Owner))
+                return ClubModerationRoles.Owner;
+            if (held.HasFlag(ResourceRelationship.Manager))
+                return ClubModerationRoles.Manager;
+            if (held.HasFlag(ResourceRelationship.Volunteer))
+                return ClubModerationRoles.Volunteer;
+        }
+        return held.HasFlag(ResourceRelationship.Admin) ? ClubModerationRoles.Admin : string.Empty;
     }
 }

@@ -66,6 +66,25 @@ public class ClubModerationTests
     }
 
     [Fact]
+    public async Task AuthorizeContentAsync_ShouldLogAnAdminVolunteer_AsAdmin_WhenOnlyAdminAllowedIt()
+    {
+        // A volunteer cannot remove the owner's content, so the Admin role is what allowed this.
+        var decision = await Authorizer().Volunteer(ClubId, AdminId).AuthorizeContentAsync(
+            ResourceActor.User(AdminId, AuthRoles.Admin), Remove, ContentBy(OwnerId));
+
+        decision.Should().Be(new ModerationDecision(true, ClubModerationRoles.Admin));
+    }
+
+    [Fact]
+    public async Task AuthorizeContentAsync_ShouldLogAnAdminOwner_AsOwner_WhenTheClubRoleAllowedIt()
+    {
+        var decision = await Authorizer().AuthorizeContentAsync(
+            ResourceActor.User(OwnerId, AuthRoles.Admin), Remove, ContentBy(MemberId));
+
+        decision.Should().Be(new ModerationDecision(true, ClubModerationRoles.Owner));
+    }
+
+    [Fact]
     public async Task AuthorizeContentAsync_ShouldRefuseStaffWhoDoNotOutrankTheAuthor()
     {
         var act = () => Authorizer().AuthorizeContentAsync(

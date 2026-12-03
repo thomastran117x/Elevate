@@ -71,7 +71,7 @@ namespace backend.main.features.clubs.posts
             // retry re-runs this delegate, and reusing an instance from a previous attempt
             // would re-Add an entity the change tracker already knows, inserting a duplicate
             // row and staging the outbox entry twice.
-            return await ExecuteInTransactionAsync(async () =>
+            return await _db.ExecuteInTransactionAsync(async () =>
             {
                 var created = await _postRepository.CreateAsync(new ClubPost
                 {
@@ -175,17 +175,26 @@ namespace backend.main.features.clubs.posts
             // A moderator's save is logged only when it changes something, and only then is the
             // reason read: an author's own edit never uses it.
             var contentChanged = existing.Title != title || existing.Content != content || existing.PostType != postType;
-            ClubModerationAction? entry = null;
+            var entries = new List<ClubModerationAction>();
             if (decision.IsModeration && (contentChanged || pinChanged))
             {
-                var action = contentChanged
-                    ? ClubModerationActionTypes.Edit
-                    : isPinned ? ClubModerationActionTypes.Pin : ClubModerationActionTypes.Unpin;
-                entry = ClubModeration.Entry(
-                    resource, userId, decision, action, existing.Title, ClubModeration.OptionalReason(moderationReason));
+                // An edit and a pin change made in one save are two actions, and each is logged.
+                var reason = ClubModeration.OptionalReason(moderationReason);
+                if (contentChanged)
+                {
+                    entries.Add(ClubModeration.Entry(
+                        resource, userId, decision, ClubModerationActionTypes.Edit, existing.Title, reason));
+                }
+                if (pinChanged)
+                {
+                    entries.Add(ClubModeration.Entry(
+                        resource, userId, decision,
+                        isPinned ? ClubModerationActionTypes.Pin : ClubModerationActionTypes.Unpin,
+                        existing.Title, reason));
+                }
             }
 
-            var updated = await ExecuteInTransactionAsync(async () =>
+            var updated = await _db.ExecuteInTransactionAsync(async () =>
             {
                 var post = await _postRepository.UpdateAsync(postId, new ClubPost
                 {
@@ -195,10 +204,10 @@ namespace backend.main.features.clubs.posts
                     IsPinned = isPinned
                 }) ?? throw new ResourceNotFoundException($"Post with ID {postId} was not found.");
 
-                // Staged after the write succeeds. The entry is built once, outside this retryable
-                // unit, so an execution-strategy retry re-stages the same instance instead of
-                // adding a second one.
-                if (entry is not null)
+                // Staged after the write succeeds. The entries are built once, outside this
+                // retryable unit, so an execution-strategy retry re-stages the same instances
+                // instead of adding new ones.
+                foreach (var entry in entries)
                     _moderationLog.Stage(entry);
                 _outboxWriter.StageUpsert(post);
                 await _db.SaveChangesAsync();
@@ -232,7 +241,7 @@ namespace backend.main.features.clubs.posts
                     resource, userId, decision, ClubModerationActionTypes.Remove, post.Title, ClubModeration.RequireReason(reason))
                 : null;
 
-            var deleted = await ExecuteInTransactionAsync(async () =>
+            var deleted = await _db.ExecuteInTransactionAsync(async () =>
             {
                 // Someone else may have deleted it since it was read; then nothing is recorded.
                 if (!await _postRepository.DeleteAsync(postId))
@@ -311,33 +320,6 @@ namespace backend.main.features.clubs.posts
             await PopulateCommentCountsAsync(items);
 
             return (items, totalCount, ResponseSource.Database);
-        }
-
-        /// <summary>
-        /// Runs a unit of work in a transaction through the context's execution strategy.
-        /// </summary>
-        /// <remarks>
-        /// The context enables retry-on-failure, and that strategy rejects a user-initiated
-        /// transaction unless the whole unit runs through it. Mirrors ClubService's helper.
-        /// </remarks>
-        private async Task<T> ExecuteInTransactionAsync<T>(Func<Task<T>> action)
-        {
-            var strategy = _db.Database.CreateExecutionStrategy();
-            return await strategy.ExecuteAsync(async () =>
-            {
-                await using var transaction = await _db.Database.BeginTransactionAsync();
-                try
-                {
-                    var result = await action();
-                    await transaction.CommitAsync();
-                    return result;
-                }
-                catch
-                {
-                    await transaction.RollbackAsync();
-                    throw;
-                }
-            });
         }
 
         private async Task<Dictionary<int, UserListRecord>> FetchAuthorLookupAsync(List<ClubPost> posts)
