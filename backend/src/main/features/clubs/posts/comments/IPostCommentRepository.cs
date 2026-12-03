@@ -13,7 +13,12 @@ public interface IPostCommentRepository
     Task<Dictionary<int, PostCommentReactionSummary>> GetReactionSummariesAsync(
         IEnumerable<int> commentIds, int? currentUserId);
     Task<PostComment?> UpdateAsync(int id, string content);
-    Task<PostComment?> SoftDeleteAsync(int id);
+    /// <summary>
+    /// Soft-deletes the item. <paramref name="onDeleted"/> runs inside the deleting transaction,
+    /// before its save, only when this call is the one that deleted it; an item already deleted,
+    /// or deleted concurrently by another request, is returned without running it.
+    /// </summary>
+    Task<PostComment?> SoftDeleteAsync(int id, Action? onDeleted = null);
     Task<PostCommentReactionSummary> SetReactionAsync(
         int commentId, int userId, PostCommentReactionType reaction);
     Task<PostCommentReactionSummary> ClearReactionAsync(int commentId, int userId);

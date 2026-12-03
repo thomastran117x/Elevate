@@ -145,7 +145,7 @@ public class PostCommentServiceTests
 
         await act.Should().ThrowAsync<ForbiddenException>()
             .WithMessage("You are not allowed to delete this comment.");
-        harness.Comments.Verify(repository => repository.SoftDeleteAsync(It.IsAny<int>()), Times.Never);
+        harness.Comments.Verify(repository => repository.SoftDeleteAsync(It.IsAny<int>(), It.IsAny<Action?>()), Times.Never);
     }
 
     [Fact]
@@ -166,7 +166,7 @@ public class PostCommentServiceTests
 
         await act.Should().ThrowAsync<BadRequestException>()
             .WithMessage(ClubModeration.ReasonRequiredMessage);
-        harness.Comments.Verify(repository => repository.SoftDeleteAsync(It.IsAny<int>()), Times.Never);
+        harness.Comments.Verify(repository => repository.SoftDeleteAsync(It.IsAny<int>(), It.IsAny<Action?>()), Times.Never);
     }
 
     [Fact]
@@ -181,7 +181,7 @@ public class PostCommentServiceTests
             UserId = harness.MemberAuthorId,
             Content = "Buy now"
         });
-        harness.Comments.Setup(repository => repository.SoftDeleteAsync(42)).ReturnsAsync(new PostComment
+        harness.Comments.Setup(repository => repository.SoftDeleteAsync(42, It.IsAny<Action?>())).Callback<int, Action?>((_, onDeleted) => onDeleted?.Invoke()).ReturnsAsync(new PostComment
         {
             Id = 42,
             PostId = harness.PostId,
@@ -237,10 +237,37 @@ public class PostCommentServiceTests
             IsDeleted = true
         };
         harness.Comments.Setup(repository => repository.GetByIdAsync(44)).ReturnsAsync(deleted);
-        harness.Comments.Setup(repository => repository.SoftDeleteAsync(44)).ReturnsAsync(deleted);
+        harness.Comments.Setup(repository => repository.SoftDeleteAsync(44, It.IsAny<Action?>())).Callback<int, Action?>((_, onDeleted) => onDeleted?.Invoke()).ReturnsAsync(deleted);
         harness.SetupEmptyViewData(44);
 
         await harness.Service.DeleteAsync(harness.ClubId, harness.PostId, 44, harness.UserId, "Participant");
+
+        harness.ModerationLog.Verify(log => log.Stage(It.IsAny<ClubModerationAction>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_ShouldNotLog_WhenAnotherRequestDeletedTheCommentFirst()
+    {
+        var harness = new Harness(isPrivate: false);
+        harness.Access.Volunteer(harness.ClubId, harness.UserId);
+        harness.Comments.Setup(repository => repository.GetByIdAsync(45)).ReturnsAsync(new PostComment
+        {
+            Id = 45,
+            PostId = harness.PostId,
+            UserId = harness.MemberAuthorId,
+            Content = "Raced"
+        });
+        // The repository did not claim the deletion, so it does not run the callback.
+        harness.Comments.Setup(repository => repository.SoftDeleteAsync(45, It.IsAny<Action?>())).ReturnsAsync(new PostComment
+        {
+            Id = 45,
+            PostId = harness.PostId,
+            UserId = harness.MemberAuthorId,
+            IsDeleted = true
+        });
+        harness.SetupEmptyViewData(45);
+
+        await harness.Service.DeleteAsync(harness.ClubId, harness.PostId, 45, harness.UserId, "Volunteer", "Spam");
 
         harness.ModerationLog.Verify(log => log.Stage(It.IsAny<ClubModerationAction>()), Times.Never);
     }

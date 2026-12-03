@@ -103,7 +103,7 @@ public class ClubDiscussionReplyServiceTests
 
         await act.Should().ThrowAsync<ForbiddenException>()
             .WithMessage("You are not allowed to delete this reply.");
-        harness.Replies.Verify(r => r.SoftDeleteAsync(It.IsAny<int>()), Times.Never);
+        harness.Replies.Verify(r => r.SoftDeleteAsync(It.IsAny<int>(), It.IsAny<Action?>()), Times.Never);
     }
 
     [Fact]
@@ -139,7 +139,7 @@ public class ClubDiscussionReplyServiceTests
             UserId = harness.MemberAuthorId,
             Content = "Off topic"
         });
-        harness.Replies.Setup(r => r.SoftDeleteAsync(42)).ReturnsAsync(new ClubDiscussionReply
+        harness.Replies.Setup(r => r.SoftDeleteAsync(42, It.IsAny<Action?>())).Callback<int, Action?>((_, onDeleted) => onDeleted?.Invoke()).ReturnsAsync(new ClubDiscussionReply
         {
             Id = 42,
             DiscussionId = harness.DiscussionId,
@@ -173,7 +173,7 @@ public class ClubDiscussionReplyServiceTests
             UserId = harness.UserId,
             Content = "Mine"
         });
-        harness.Replies.Setup(r => r.SoftDeleteAsync(43)).ReturnsAsync(new ClubDiscussionReply
+        harness.Replies.Setup(r => r.SoftDeleteAsync(43, It.IsAny<Action?>())).Callback<int, Action?>((_, onDeleted) => onDeleted?.Invoke()).ReturnsAsync(new ClubDiscussionReply
         {
             Id = 43,
             DiscussionId = harness.DiscussionId,
@@ -183,6 +183,33 @@ public class ClubDiscussionReplyServiceTests
         harness.SetupEmptyViewData(43);
 
         await harness.Service.DeleteAsync(harness.ClubId, harness.DiscussionId, 43, harness.UserId, "Participant");
+
+        harness.ModerationLog.Verify(log => log.Stage(It.IsAny<ClubModerationAction>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_ShouldNotLog_WhenAnotherRequestDeletedTheReplyFirst()
+    {
+        var harness = new Harness(isPrivate: false);
+        harness.Access.Manager(harness.ClubId, harness.UserId);
+        harness.Replies.Setup(r => r.GetByIdAsync(45)).ReturnsAsync(new ClubDiscussionReply
+        {
+            Id = 45,
+            DiscussionId = harness.DiscussionId,
+            UserId = harness.MemberAuthorId,
+            Content = "Raced"
+        });
+        // The repository did not claim the deletion, so it does not run the callback.
+        harness.Replies.Setup(r => r.SoftDeleteAsync(45, It.IsAny<Action?>())).ReturnsAsync(new ClubDiscussionReply
+        {
+            Id = 45,
+            DiscussionId = harness.DiscussionId,
+            UserId = harness.MemberAuthorId,
+            IsDeleted = true
+        });
+        harness.SetupEmptyViewData(45);
+
+        await harness.Service.DeleteAsync(harness.ClubId, harness.DiscussionId, 45, harness.UserId, "Participant", "Spam");
 
         harness.ModerationLog.Verify(log => log.Stage(It.IsAny<ClubModerationAction>()), Times.Never);
     }

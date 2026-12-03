@@ -118,15 +118,15 @@ public sealed class PostCommentService : IPostCommentService
             new PermissionMessages("You are not allowed to delete this comment."));
 
         // Deleting an already deleted comment changes nothing, so there is nothing to record.
-        if (decision.IsModeration && !comment.IsDeleted)
-        {
-            var moderationReason = ClubModeration.RequireReason(reason);
-            // Staged before the soft delete so it commits in the repository's transaction.
-            _moderationLog.Stage(ClubModeration.Entry(
-                resource, userId, decision, ClubModerationActionTypes.Remove, comment.Content, moderationReason));
-        }
+        var entry = decision.IsModeration && !comment.IsDeleted
+            ? ClubModeration.Entry(
+                resource, userId, decision, ClubModerationActionTypes.Remove, comment.Content, ClubModeration.RequireReason(reason))
+            : null;
 
-        var deleted = await _commentRepository.SoftDeleteAsync(commentId)
+        // Staged inside the repository's transaction, and only if this request is the one that
+        // deletes the comment: of two concurrent removals, one is logged.
+        var deleted = await _commentRepository.SoftDeleteAsync(
+                commentId, entry is null ? null : () => _moderationLog.Stage(entry))
             ?? throw new ResourceNotFoundException($"Comment with ID {commentId} was not found.");
         return await BuildViewAsync(deleted, userId);
     }

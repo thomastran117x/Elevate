@@ -13,7 +13,12 @@ public interface IClubDiscussionReplyRepository
     Task<Dictionary<int, DiscussionReplyReactionSummary>> GetReactionSummariesAsync(
         IEnumerable<int> replyIds, int? currentUserId);
     Task<ClubDiscussionReply?> UpdateAsync(int id, string content);
-    Task<ClubDiscussionReply?> SoftDeleteAsync(int id);
+    /// <summary>
+    /// Soft-deletes the item. <paramref name="onDeleted"/> runs inside the deleting transaction,
+    /// before its save, only when this call is the one that deleted it; an item already deleted,
+    /// or deleted concurrently by another request, is returned without running it.
+    /// </summary>
+    Task<ClubDiscussionReply?> SoftDeleteAsync(int id, Action? onDeleted = null);
     Task<DiscussionReplyReactionSummary> SetReactionAsync(
         int replyId, int userId, DiscussionReplyReactionType reaction);
     Task<DiscussionReplyReactionSummary> ClearReactionAsync(int replyId, int userId);

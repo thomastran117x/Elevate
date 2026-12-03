@@ -124,15 +124,15 @@ public sealed class ClubDiscussionReplyService : IClubDiscussionReplyService
             new PermissionMessages("You are not allowed to delete this reply."));
 
         // Deleting an already deleted reply changes nothing, so there is nothing to record.
-        if (decision.IsModeration && !reply.IsDeleted)
-        {
-            var moderationReason = ClubModeration.RequireReason(reason);
-            // Staged before the soft delete so it commits in the repository's transaction.
-            _moderationLog.Stage(ClubModeration.Entry(
-                resource, userId, decision, ClubModerationActionTypes.Remove, reply.Content, moderationReason));
-        }
+        var entry = decision.IsModeration && !reply.IsDeleted
+            ? ClubModeration.Entry(
+                resource, userId, decision, ClubModerationActionTypes.Remove, reply.Content, ClubModeration.RequireReason(reason))
+            : null;
 
-        var deleted = await _replyRepository.SoftDeleteAsync(replyId)
+        // Staged inside the repository's transaction, and only if this request is the one that
+        // deletes the reply: of two concurrent removals, one is logged.
+        var deleted = await _replyRepository.SoftDeleteAsync(
+                replyId, entry is null ? null : () => _moderationLog.Stage(entry))
             ?? throw new ResourceNotFoundException($"Reply with ID {replyId} was not found.");
         return await BuildViewAsync(deleted, userId);
     }
