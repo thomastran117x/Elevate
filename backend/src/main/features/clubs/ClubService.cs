@@ -106,7 +106,7 @@ namespace backend.main.features.clubs
                 UpdatedAt = now
             };
 
-            await ExecuteInTransactionAsync(async () =>
+            await _db.ExecuteInTransactionAsync(async () =>
             {
                 _db.Clubs.Add(club);
                 await _db.SaveChangesAsync();
@@ -387,7 +387,7 @@ namespace backend.main.features.clubs
             var newSnapshot = BuildSnapshot(existing);
             var changedFields = BuildChangedFields(previousSnapshot, newSnapshot);
 
-            await ExecuteInTransactionAsync(async () =>
+            await _db.ExecuteInTransactionAsync(async () =>
             {
                 await _db.SaveChangesAsync();
 
@@ -803,7 +803,7 @@ namespace backend.main.features.clubs
 
             var changedFields = BuildChangedFields(currentSnapshot, BuildSnapshot(club));
 
-            await ExecuteInTransactionAsync(async () =>
+            await _db.ExecuteInTransactionAsync(async () =>
             {
                 await _db.SaveChangesAsync();
 
@@ -903,25 +903,6 @@ namespace backend.main.features.clubs
 
                 Console.WriteLine("hot");
             }
-        }
-
-        private async Task ExecuteInTransactionAsync(Func<Task> action)
-        {
-            var strategy = _db.Database.CreateExecutionStrategy();
-            await strategy.ExecuteAsync(async () =>
-            {
-                await using var transaction = await _db.Database.BeginTransactionAsync();
-                try
-                {
-                    await action();
-                    await transaction.CommitAsync();
-                }
-                catch
-                {
-                    await transaction.RollbackAsync();
-                    throw;
-                }
-            });
         }
 
         private async Task<Club> GetTrackedClubOrThrowAsync(int clubId)
