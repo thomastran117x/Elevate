@@ -63,6 +63,8 @@ export class PostsTabComponent implements OnInit {
   /** Someone else's post a manager is removing, while the reason dialog is open. */
   removingPost: ClubPost | null = null;
   postRemovalReason = '';
+  /** The post the reason was typed for. Reopening it keeps the reason; another post starts empty. */
+  private postRemovalTargetId: number | null = null;
 
   constructor(
     private route: ActivatedRoute,
@@ -130,7 +132,10 @@ export class PostsTabComponent implements OnInit {
     }
     this.error = '';
     this.success = '';
-    this.postRemovalReason = '';
+    if (this.postRemovalTargetId !== post.id) {
+      this.postRemovalReason = '';
+      this.postRemovalTargetId = post.id;
+    }
     this.removingPost = post;
   }
 

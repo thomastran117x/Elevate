@@ -36,6 +36,8 @@ export class ReviewsTabComponent implements OnInit {
   removingReview: ClubReview | null = null;
   reviewRemovalReason = '';
   reviewRemovalBusy = false;
+  /** The review the reason was typed for. Reopening it keeps the reason; another starts empty. */
+  private reviewRemovalTargetId: number | null = null;
 
   page = 1;
   readonly pageSize = 20;
@@ -75,7 +77,10 @@ export class ReviewsTabComponent implements OnInit {
   openRemoveReview(review: ClubReview): void {
     this.error = '';
     this.success = '';
-    this.reviewRemovalReason = '';
+    if (this.reviewRemovalTargetId !== review.id) {
+      this.reviewRemovalReason = '';
+      this.reviewRemovalTargetId = review.id;
+    }
     this.removingReview = review;
   }
 

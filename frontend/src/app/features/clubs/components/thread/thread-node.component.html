@@ -136,11 +136,7 @@
                   </button>
                 }
               } @else if (canRemoveAsModerator && !node.deleteConfirm) {
-                <button
-                  type="button"
-                  (click)="node.deleteConfirm = true"
-                  class="cursor-pointer text-danger"
-                >
+                <button type="button" (click)="startRemove()" class="cursor-pointer text-danger">
                   Remove
                 </button>
               }

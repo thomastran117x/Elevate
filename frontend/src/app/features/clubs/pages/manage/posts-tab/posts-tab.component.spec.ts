@@ -143,6 +143,20 @@ describe('PostsTabComponent', () => {
     expect(component.posts.map((post) => post.id)).toEqual([1]);
   });
 
+  it('keeps the typed reason when the same post is reopened, but not for another', async () => {
+    await setup({ isManager: true, canManage: true });
+    component.requestDelete(makePost({ id: 2, userId: 9 }));
+    component.postRemovalReason = 'Outdated';
+    component.resolveRemovePost(false);
+
+    component.requestDelete(makePost({ id: 2, userId: 9 }));
+    expect(component.postRemovalReason).toBe('Outdated');
+
+    component.resolveRemovePost(false);
+    component.requestDelete(makePost({ id: 3, userId: 9 }));
+    expect(component.postRemovalReason).toBe('');
+  });
+
   it('keeps the post when the removal is dismissed', async () => {
     await setup({ isManager: true, canManage: true });
     component.requestDelete(makePost({ id: 2, userId: 9 }));

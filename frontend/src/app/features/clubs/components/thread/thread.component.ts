@@ -346,11 +346,12 @@ export class ThreadComponent implements OnInit, OnChanges, OnDestroy {
           node.busy = false;
         },
         error: (err) => {
+          // The confirmation stays open, so a moderator can reword a refused reason and retry
+          // instead of reopening the prompt and typing it again.
           node.error = getApiClientMessage(
             err,
             `Unable to delete this ${this.source.labels.singular}.`,
           );
-          node.deleteConfirm = false;
           node.busy = false;
         },
       });

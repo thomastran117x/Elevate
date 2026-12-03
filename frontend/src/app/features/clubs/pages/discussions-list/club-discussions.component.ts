@@ -58,6 +58,8 @@ export class ClubDiscussionsComponent implements OnInit, OnDestroy {
   removing: ClubDiscussion | null = null;
   removalReason = '';
   removalBusy = false;
+  /** The item the reason was typed for. Reopening it keeps the reason; another item starts empty. */
+  private removalTargetId: number | null = null;
 
   private readonly destroy$ = new Subject<void>();
   private readonly threadSources = new Map<number, ThreadDataSource<ThreadDisplayItem>>();
@@ -129,7 +131,10 @@ export class ClubDiscussionsComponent implements OnInit, OnDestroy {
   openRemove(discussion: ClubDiscussion): void {
     this.error = '';
     this.success = '';
-    this.removalReason = '';
+    if (this.removalTargetId !== discussion.id) {
+      this.removalReason = '';
+      this.removalTargetId = discussion.id;
+    }
     this.removing = discussion;
   }
 

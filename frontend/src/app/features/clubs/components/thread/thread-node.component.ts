@@ -58,7 +58,19 @@ export class ThreadNodeComponent {
     return this.canModerate && !!this.currentUser && !this.isOwn && !this.node.isDeleted;
   }
 
+  /** Opens a fresh removal prompt for someone else's message. */
+  startRemove(): void {
+    this.removalReason = '';
+    this.node.error = '';
+    this.node.deleteConfirm = true;
+  }
+
+  /**
+   * Sends the delete. The typed reason is kept: if the server refuses it, the prompt stays open
+   * with the reason intact so it can be reworded.
+   */
   confirmDelete(): void {
+    if (this.node.busy) return;
     if (this.isOwn) {
       this.action.emit({ type: 'delete', node: this.node });
       return;
@@ -66,11 +78,11 @@ export class ThreadNodeComponent {
     const reason = this.removalReason.trim();
     if (!reason) return;
     this.action.emit({ type: 'delete', node: this.node, reason });
-    this.removalReason = '';
   }
 
   cancelDelete(): void {
     this.node.deleteConfirm = false;
+    this.node.error = '';
     this.removalReason = '';
   }
 

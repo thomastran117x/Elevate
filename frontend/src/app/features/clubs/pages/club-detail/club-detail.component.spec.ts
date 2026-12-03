@@ -623,6 +623,19 @@ describe('ClubDetailComponent', () => {
       expect(component.reviewRemovalBusy).toBeFalse();
     });
 
+    it('keeps the typed reason when the same review is reopened, but not for another', () => {
+      component.openRemoveReview(makeReview({ id: 9, userId: 5 }));
+      component.reviewRemovalReason = 'Abusive';
+      component.resolveRemoveReview(false);
+
+      component.openRemoveReview(makeReview({ id: 9, userId: 5 }));
+      expect(component.reviewRemovalReason).toBe('Abusive');
+
+      component.resolveRemoveReview(false);
+      component.openRemoveReview(makeReview({ id: 10, userId: 5 }));
+      expect(component.reviewRemovalReason).toBe('');
+    });
+
     it('keeps the review when the removal dialog is dismissed', () => {
       component.openRemoveReview(makeReview({ id: 9, userId: 5 }));
 

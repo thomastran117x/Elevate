@@ -339,6 +339,20 @@ describe('ClubDiscussionsComponent', () => {
       expect(discussions.getDiscussions).toHaveBeenCalledTimes(2);
     });
 
+    it('keeps the typed reason when the same discussion is reopened, but not for another', async () => {
+      await asVolunteer();
+      component.openRemove(makeClubDiscussion({ id: 5, userId: 2 }));
+      component.removalReason = 'Spam';
+      component.resolveRemove(false);
+
+      component.openRemove(makeClubDiscussion({ id: 5, userId: 2 }));
+      expect(component.removalReason).toBe('Spam');
+
+      component.resolveRemove(false);
+      component.openRemove(makeClubDiscussion({ id: 6, userId: 2 }));
+      expect(component.removalReason).toBe('');
+    });
+
     it('does nothing when the dialog is dismissed', async () => {
       await asVolunteer();
       component.openRemove(makeClubDiscussion({ id: 5, userId: 2 }));

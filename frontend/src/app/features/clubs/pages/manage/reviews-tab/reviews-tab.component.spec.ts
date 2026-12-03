@@ -100,6 +100,20 @@ describe('ReviewsTabComponent', () => {
     expect(reviews.getReviews).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps the typed reason when the same review is reopened, but not for another', async () => {
+    await setup({ isManager: true });
+    component.openRemoveReview(makeReview({ id: 9 }));
+    component.reviewRemovalReason = 'Abusive';
+    component.resolveRemoveReview(false);
+
+    component.openRemoveReview(makeReview({ id: 9 }));
+    expect(component.reviewRemovalReason).toBe('Abusive');
+
+    component.resolveRemoveReview(false);
+    component.openRemoveReview(makeReview({ id: 10 }));
+    expect(component.reviewRemovalReason).toBe('');
+  });
+
   it('keeps the review when the dialog is dismissed', async () => {
     await setup({ isManager: true });
     component.openRemoveReview(makeReview({ id: 9 }));

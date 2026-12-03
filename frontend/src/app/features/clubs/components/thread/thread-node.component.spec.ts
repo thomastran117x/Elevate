@@ -291,7 +291,29 @@ describe('ThreadNodeComponent', () => {
       component.removalReason = ' Spam ';
       component.confirmDelete();
       expect(emitted).toEqual([{ type: 'delete', node: component.node, reason: 'Spam' }]);
+      expect(component.removalReason).toBe(' Spam ', 'kept in case the server refuses it');
+    });
+
+    it('does not send a second removal while one is in flight', () => {
+      component.canModerate = true;
+      component.removalReason = 'Spam';
+      component.node.busy = true;
+
+      component.confirmDelete();
+
+      expect(emitted).toEqual([]);
+    });
+
+    it('starts each removal with an empty reason and no stale error', () => {
+      component.canModerate = true;
+      component.removalReason = 'Old reason';
+      component.node.error = 'Refused earlier';
+
+      component.startRemove();
+
+      expect(component.node.deleteConfirm).toBeTrue();
       expect(component.removalReason).toBe('');
+      expect(component.node.error).toBe('');
     });
 
     it('deletes the viewer’s own message without a reason', () => {
@@ -306,10 +328,12 @@ describe('ThreadNodeComponent', () => {
       component.node.deleteConfirm = true;
       component.removalReason = 'Draft';
 
+      component.node.error = 'Refused';
       component.cancelDelete();
 
       expect(component.node.deleteConfirm).toBeFalse();
       expect(component.removalReason).toBe('');
+      expect(component.node.error).toBe('');
     });
   });
 
