@@ -40,8 +40,8 @@ Content in a club is checked against a `ClubContent` resource, which carries the
 
 - **Posts (`post.manage`).** The author may edit or delete their own post while they are still staff (`club.staff`). Managers, the owner and admins may edit or delete any post. Pinning and unpinning, including creating a pinned post, need `club.manage`, so volunteers can't pin.
 - **Discussions, replies, comments and reviews (`content.remove`).** The author, staff who outrank the author in that club, and admins may remove them. A volunteer can't remove a manager's or the owner's content, and another club's staff have no rank here. Only the author may edit (`content.author`).
-- **Membership.** Authors act on their content only while they still belong to the club: discussions re-check `club.contribute`, and replies and comments re-check `club.participate`. Reviews are open to any signed-in user (#387).
-- **Audit.** Removing someone else's content needs a reason. Every action on someone else's content is written to the club's moderation log in the same transaction: removing it, or editing, pinning or unpinning a post. Managers, the owner and admins read the log at `GET /api/clubs/{clubId}/moderation-log`.
+- **Membership.** Authors act on their content only while they can still take part in the club: discussion, reply and comment edits and deletes re-check `club.participate`. A public club stays open to its former members; in a private club, an author who left or was removed can no longer edit or delete what they wrote. Starting a discussion still needs `club.contribute`. Reviews are open to any signed-in user (#387).
+- **Audit.** Removing someone else's content needs a reason. Every action on someone else's content is written to the club's moderation log in the same transaction: removing it, or editing, pinning or unpinning a post. A save that edits a post and changes its pin is logged as both actions. Each entry records the capacity that allowed the action: the caller's club role when that role alone passes the permission, otherwise Admin. Managers, the owner and admins read the log at `GET /api/clubs/{clubId}/moderation-log`, which sits behind the `clubs` feature flag.
 
 ## Refusals
 
@@ -293,8 +293,8 @@ inside the service. Every endpoint the backend declares appears here exactly onc
 | `POST /api/clubs/search` | Public |  |  | Public club search; private clubs are filtered out. |
 | `GET /api/clubs/{clubId}/discussions` | Resource | `club.read` on `clubId` | `club.read` |  |
 | `POST /api/clubs/{clubId}/discussions` | Resource | `club.contribute` on `clubId` | `club.contribute` |  |
-| `DELETE /api/clubs/{clubId}/discussions/{discussionId}` | Resource | `club.contribute` on `clubId` | `club.contribute`, `content.remove` | Removing someone else's discussion needs a reason and is logged. |
-| `PUT /api/clubs/{clubId}/discussions/{discussionId}` | Resource | `club.contribute` on `clubId` | `club.contribute`, `content.author` |  |
+| `DELETE /api/clubs/{clubId}/discussions/{discussionId}` | Resource | `club.participate` on `clubId` | `club.participate`, `content.remove` | Removing someone else's discussion needs a reason and is logged. |
+| `PUT /api/clubs/{clubId}/discussions/{discussionId}` | Resource | `club.participate` on `clubId` | `club.participate`, `content.author` |  |
 | `GET /api/clubs/{clubId}/discussions/{discussionId}/replies` | Resource | `club.read` on `clubId` | `club.read` |  |
 | `POST /api/clubs/{clubId}/discussions/{discussionId}/replies` | Resource | `club.participate` on `clubId` | `club.participate` |  |
 | `DELETE /api/clubs/{clubId}/discussions/{discussionId}/replies/{replyId}` | Resource | `club.participate` on `clubId` | `club.participate`, `content.remove` | Removing someone else's reply needs a reason and is logged. |

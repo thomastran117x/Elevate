@@ -157,9 +157,9 @@ public class ClubModerationEndpointsTests
         await AssertStatusAsync(app, member.AccessToken, HttpMethod.Delete, $"/api/clubs/{clubId}/join", HttpStatusCode.OK);
 
         await AssertRefusedAsync(app, member.AccessToken, HttpMethod.Put, $"/api/clubs/{clubId}/discussions/{discussion}",
-            ClubDiscussionService.ContributeForbiddenMessage, new { title = "Still mine", description = "Edited after leaving" });
+            ClubDiscussionService.ParticipateForbiddenMessage, new { title = "Still mine", description = "Edited after leaving" });
         await AssertRefusedAsync(app, member.AccessToken, HttpMethod.Delete, $"/api/clubs/{clubId}/discussions/{discussion}",
-            ClubDiscussionService.ContributeForbiddenMessage);
+            ClubDiscussionService.ParticipateForbiddenMessage);
     }
 
     private static object PostBody(string title, bool pinned) => new

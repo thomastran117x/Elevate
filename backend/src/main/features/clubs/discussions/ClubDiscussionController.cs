@@ -93,7 +93,7 @@ namespace backend.main.features.clubs.discussions
 
         [Authorize]
         [HttpPut("{clubId}/discussions/{discussionId}")]
-        [RequirePermission(PermissionNames.ClubContribute, "clubId", DenialMessage = ClubDiscussionService.ContributeForbiddenMessage)]
+        [RequirePermission(PermissionNames.ClubParticipate, "clubId", DenialMessage = ClubDiscussionService.ParticipateForbiddenMessage)]
         [ProducesResponseType(typeof(ApiResponse<ClubDiscussionResponse>), StatusCodes.Status200OK)]
         public async Task<IActionResult> UpdateDiscussion(
             int clubId,
@@ -122,7 +122,7 @@ namespace backend.main.features.clubs.discussions
 
         [Authorize]
         [HttpDelete("{clubId}/discussions/{discussionId}")]
-        [RequirePermission(PermissionNames.ClubContribute, "clubId", DenialMessage = ClubDiscussionService.ContributeForbiddenMessage)]
+        [RequirePermission(PermissionNames.ClubParticipate, "clubId", DenialMessage = ClubDiscussionService.ParticipateForbiddenMessage)]
         [ProducesResponseType(typeof(MessageResponse), StatusCodes.Status200OK)]
         public async Task<IActionResult> DeleteDiscussion(int clubId, int discussionId, [FromQuery] string? reason = null)
         {

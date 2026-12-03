@@ -18,14 +18,16 @@ namespace backend.main.features.clubs.discussions
             GetByClubIdAsync(int clubId, int? requestingUserId, string? requestingUserRole, int page, int pageSize);
 
         /// <summary>
-        /// Updates a discussion. Only the original author may do so, while they still belong to the club.
+        /// Updates a discussion. Only the original author may do so, while they can still take part
+        /// in the club (<c>club.participate</c>).
         /// </summary>
         Task<ClubDiscussion> UpdateAsync(
             int clubId, int discussionId, int userId, string? userRole, string title, string description);
 
         /// <summary>
-        /// Deletes a discussion: its author while they still belong to the club, staff who outrank
-        /// the author, or an admin. Removing someone else's discussion needs a reason and is logged.
+        /// Deletes a discussion: its author while they can still take part in the club, staff who
+        /// outrank the author, or an admin. Removing someone else's discussion needs a reason and is
+        /// logged. Answers not found when it was already deleted.
         /// </summary>
         Task DeleteAsync(int clubId, int discussionId, int userId, string? userRole, string? reason = null);
     }

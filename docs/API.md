@@ -241,7 +241,8 @@ Club staff rank runs owner, then manager, then volunteer. The [authorization gui
 - **Discussions, replies, comments and reviews.**
   - Authors edit and delete their own.
   - Staff who outrank the author in that club, and admins, can remove them but not edit them.
-  - Discussion edits and deletes need club membership (`club.contribute`), so a member who left or was removed gets `403`.
+  - Discussion edits and deletes re-check that the caller can take part in the club (`club.participate`), as replies and comments do. In a private club, a member who left or was removed gets `403`.
+  - Removing a post, discussion or review that is already gone answers `404`, and nothing is logged.
 - **Reasons.**
   - Removing someone else's content requires a `reason` query parameter, for example `DELETE /api/clubs/{clubId}/posts/{id}?reason=Spam`.
   - When it is missing or blank, the API answers `400`.
