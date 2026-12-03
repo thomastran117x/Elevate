@@ -15,6 +15,7 @@ import {
   PostCommentsApiResponse,
   PostCommentSort,
 } from '../models/club-post.types';
+import { moderationReasonOptions } from './moderation-reason';
 
 @Injectable({ providedIn: 'root' })
 export class PostCommentsService {
@@ -92,7 +93,7 @@ export class PostCommentsService {
     return this.api
       .delete<ApiEnvelope<unknown>>(`${this.commentsUrl(clubId, postId)}/${commentId}`, {
         withCredentials: true,
-        ...(reason ? { params: { reason } } : {}),
+        ...moderationReasonOptions(reason),
       })
       .pipe(map((response) => this.mapComment(response)));
   }

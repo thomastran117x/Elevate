@@ -15,6 +15,7 @@ import {
   normalizeDiscussionReplyPage,
   normalizeDiscussionReplyReaction,
 } from '../models/club-discussion.types';
+import { moderationReasonOptions } from './moderation-reason';
 
 @Injectable({ providedIn: 'root' })
 export class DiscussionRepliesService {
@@ -90,7 +91,7 @@ export class DiscussionRepliesService {
     return this.api
       .delete<ApiEnvelope<unknown>>(`${this.repliesUrl(clubId, discussionId)}/${replyId}`, {
         withCredentials: true,
-        ...(reason ? { params: { reason } } : {}),
+        ...moderationReasonOptions(reason),
       })
       .pipe(map((response) => this.mapReply(response)));
   }

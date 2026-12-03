@@ -11,6 +11,7 @@ import {
   normalizeClubReview,
   normalizeClubReviewsPagedData,
 } from '../models/club-review.types';
+import { moderationReasonOptions } from './moderation-reason';
 
 export interface ClubReviewMutation {
   title: string;
@@ -75,7 +76,7 @@ export class ClubReviewsService {
   ): Observable<ApiEnvelope<unknown>> {
     return this.api.delete<ApiEnvelope<unknown>>(`${this.base}/${clubId}/reviews/${reviewId}`, {
       withCredentials: true,
-      ...(reason ? { params: { reason } } : {}),
+      ...moderationReasonOptions(reason),
     });
   }
 

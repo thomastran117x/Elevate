@@ -11,6 +11,7 @@ import {
   normalizeClubPost,
   normalizeClubPostsPagedData,
 } from '../models/club-post.types';
+import { moderationReasonOptions } from './moderation-reason';
 
 export interface ClubPostsSearchParams {
   search?: string;
@@ -94,7 +95,7 @@ export class ClubPostsService {
   deletePost(clubId: number, postId: number, reason?: string): Observable<ApiEnvelope<unknown>> {
     return this.http.delete<ApiEnvelope<unknown>>(
       `${environment.backendUrl}/clubs/${clubId}/posts/${postId}`,
-      { withCredentials: true, ...(reason ? { params: { reason } } : {}) },
+      { withCredentials: true, ...moderationReasonOptions(reason) },
     );
   }
 
