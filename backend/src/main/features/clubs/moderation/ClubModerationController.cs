@@ -1,3 +1,4 @@
+using backend.main.application.features;
 using backend.main.application.security;
 using backend.main.application.security.authorization;
 using backend.main.features.clubs.moderation.contracts.responses;
@@ -12,6 +13,7 @@ namespace backend.main.features.clubs.moderation;
 
 /// <summary>A club's moderation log: who changed or removed someone else's content, and why.</summary>
 [ApiController]
+[FeatureGate(FeatureFlagKeys.Clubs)]
 [Route("clubs")]
 public sealed class ClubModerationController : ControllerBase
 {
