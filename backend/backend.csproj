@@ -27,7 +27,7 @@
     <PackageReference Include="BCrypt.Net-Next" Version="4.2.0" />
     <PackageReference Include="Confluent.Kafka" Version="2.16.0" />
     <PackageReference Include="DotNetEnv" Version="3.2.0" />
-    <PackageReference Include="Elastic.Clients.Elasticsearch" Version="8.19.27" />
+    <PackageReference Include="Elastic.Clients.Elasticsearch" Version="9.5.4" />
     <PackageReference Include="Fido2" Version="4.3.3" />
     <PackageReference Include="Google.Apis.Auth" Version="1.78.0" />
     <!-- Managed Argon2id for password hashing; BCrypt.Net-Next stays to verify legacy hashes. -->
