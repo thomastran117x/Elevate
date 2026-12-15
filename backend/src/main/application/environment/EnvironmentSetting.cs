@@ -387,6 +387,17 @@ namespace backend.main.application.environment
         public static bool IsNonProduction => AppEnvironmentName.IsNonProduction(_appEnvironment);
         public static string LogLevel => _logLevel;
 
+        /// <summary>
+        /// Loads any local <c>.env</c> file into the process environment. Call it before the host
+        /// builds its configuration: the environment-variable providers take a snapshot when they
+        /// are built, so values loaded later would be visible here but not through
+        /// <see cref="IConfiguration"/> (the environment name, <c>Cors__Origins__0</c>, and so on).
+        /// </summary>
+        public static void Load()
+        {
+            // Touching the class runs the static constructor, which does the loading.
+        }
+
         public static void Validate()
         {
             if (IsNonProduction)

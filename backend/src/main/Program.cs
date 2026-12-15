@@ -29,9 +29,15 @@ Logger.Configure(o =>
     );
 });
 
+var isOpenApiDocumentMode = OpenApiDocumentMode.ShouldSkipStartupSideEffects;
+if (!isOpenApiDocumentMode)
+{
+    // Before the builder reads configuration, so a local .env reaches IConfiguration too.
+    EnvironmentSetting.Load();
+}
+
 var builder = WebApplication.CreateBuilder(args);
 var isTesting = builder.Environment.IsEnvironment("Testing");
-var isOpenApiDocumentMode = OpenApiDocumentMode.ShouldSkipStartupSideEffects;
 var suppressStartupSideEffects = isTesting || isOpenApiDocumentMode;
 builder.Services.AddSingleton(Logger.GetOptions());
 builder.Services.AddFeatureFlags();
