@@ -439,14 +439,23 @@ public class AuthControllerTests
     }
 
     [Fact]
-    public void Csrf_ShouldReturnAntiforgeryToken()
+    public void Csrf_ShouldReturnAntiforgeryToken_IssuedToTheAnonymousUser()
     {
         var antiforgery = new Mock<IAntiforgery>();
         var controller = CreateController(antiforgery: antiforgery);
+        controller.HttpContext.User = new System.Security.Claims.ClaimsPrincipal(
+            new System.Security.Claims.ClaimsIdentity(
+                [new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, "42")],
+                authenticationType: "Bearer"));
+        bool? issuedWhileAuthenticated = null;
         antiforgery.Setup(service => service.GetAndStoreTokens(It.IsAny<HttpContext>()))
+            .Callback<HttpContext>(context => issuedWhileAuthenticated = context.User.Identity?.IsAuthenticated)
             .Returns(new AntiforgeryTokenSet("csrf-token", "cookie-token", "form-field", "header-name"));
 
         var result = controller.Csrf();
+
+        issuedWhileAuthenticated.Should().BeFalse("the pre-authentication CSRF check validates anonymously");
+        controller.HttpContext.User.Identity!.IsAuthenticated.Should().BeTrue();
 
         var ok = result.Should().BeOfType<OkObjectResult>().Subject;
         var payload = ((ApiResponse<object>)ok.Value!).Data!;
