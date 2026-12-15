@@ -72,6 +72,14 @@ export class AuthTokenService {
     await this.csrfPromise;
   }
 
+  /**
+   * Forgets the cached CSRF token so the next `ensureCsrfToken()` fetches a new one. Used when
+   * the API rejects the cached token, for example after a deploy rotated the key ring.
+   */
+  invalidateCsrfToken(): void {
+    this.csrfToken = null;
+  }
+
   async refreshAccessToken(): Promise<void> {
     await this.ensureCsrfToken();
 

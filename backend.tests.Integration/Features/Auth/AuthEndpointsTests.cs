@@ -727,6 +727,35 @@ public class AuthEndpointsTests
     }
 
     [Fact]
+    public async Task CsrfToken_FetchedWhileSignedIn_ShouldPassTheCsrfCheck()
+    {
+        // When a write is rejected with CSRF_VALIDATION_FAILED, the SPA fetches a new token with its
+        // bearer token attached. The CSRF check runs before authentication, so that token must be
+        // issued to the anonymous user or the retried write is rejected again.
+        await using var app = await AuthApiTestApp.CreateAsync();
+        var user = await app.SeedUserAsync("csrf-refetch@example.com");
+        await app.SeedKnownDeviceAsync(user.Id, "known-device");
+        var session = await app.LoginApiAsync(user.Username!);
+
+        using var csrfResponse = await app.GetWithBearerAsync("/api/auth/csrf", session.AccessToken);
+        csrfResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var csrfBody = System.Text.Json.JsonDocument.Parse(await csrfResponse.Content.ReadAsStringAsync());
+        var token = csrfBody.RootElement.GetProperty("data").GetProperty("token").GetString();
+
+        using var logout = new HttpRequestMessage(HttpMethod.Post, "/api/auth/logout")
+        {
+            Content = JsonContent.Create(new RefreshTokenRequest())
+        };
+        logout.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue(
+            "Bearer",
+            session.AccessToken);
+        logout.Headers.Add(backend.main.application.security.CsrfConfiguration.CsrfHeaderName, token);
+        using var response = await app.Client.SendAsync(logout);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await app.DescribeFailureAsync(response));
+    }
+
+    [Fact]
     public async Task DeviceVerificationEndpoints_ShouldRedirectAndAuthenticatePendingDevice()
     {
         await using var app = await AuthApiTestApp.CreateAsync();

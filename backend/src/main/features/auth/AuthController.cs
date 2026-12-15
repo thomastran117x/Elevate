@@ -889,7 +889,8 @@ namespace backend.main.features.auth
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status200OK)]
         public IActionResult Csrf()
         {
-            var tokens = _antiforgery.GetAndStoreTokens(HttpContext);
+            // Anonymous even when signed in: the pre-authentication CSRF check validates it that way.
+            var tokens = _antiforgery.GetAndStoreAnonymousTokens(HttpContext);
             return Ok(
                 new ApiResponse<object>(
                     "CSRF token fetched successfully.",

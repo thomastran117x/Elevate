@@ -91,6 +91,21 @@ describe('AuthTokenService', () => {
     }));
   });
 
+  describe('invalidateCsrfToken', () => {
+    it('drops the cached token so the next ensure fetches a fresh one', fakeAsync(() => {
+      service.csrfToken = 'stale-token';
+
+      service.invalidateCsrfToken();
+      expect(service.csrfToken).toBeNull();
+
+      service.ensureCsrfToken();
+      flushCsrf('fresh-token');
+      tick();
+
+      expect<string | null>(service.csrfToken).toBe('fresh-token');
+    }));
+  });
+
   describe('refreshAccessToken', () => {
     it('bootstraps CSRF first, then dispatches the new session', fakeAsync(() => {
       service.refreshAccessToken();

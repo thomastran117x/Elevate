@@ -1,3 +1,5 @@
+using System.Security.Claims;
+
 using backend.main.application.bootstrap;
 
 using Microsoft.AspNetCore.Antiforgery;
@@ -90,6 +92,29 @@ namespace backend.main.application.security
 
                 await next();
             });
+        }
+
+        /// <summary>
+        /// Issues a CSRF token pair bound to the anonymous user, whoever is signed in.
+        /// <see cref="UseRefreshCsrfValidation"/> runs before authentication, so it always validates
+        /// against the anonymous user. A token bound to the signed-in user (because the request
+        /// carried a bearer token) would be rejected there every time.
+        /// </summary>
+        public static AntiforgeryTokenSet GetAndStoreAnonymousTokens(
+            this IAntiforgery antiforgery,
+            HttpContext context
+        )
+        {
+            var user = context.User;
+            context.User = new ClaimsPrincipal(new ClaimsIdentity());
+            try
+            {
+                return antiforgery.GetAndStoreTokens(context);
+            }
+            finally
+            {
+                context.User = user;
+            }
         }
 
         internal static bool RequiresCsrfValidation(HttpRequest request)

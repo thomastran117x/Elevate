@@ -54,7 +54,7 @@ namespace backend.main.infrastructure.redis
                     var redisCache = new CacheService(resource);
 
                     var state = _services.GetRequiredService<RedisReconnectState>();
-                    state.SwitchToRedis(redisCache);
+                    state.SwitchToRedis(redisCache, resource);
 
                     _health.IsAvailable = true;
                     _health.Failure = null;

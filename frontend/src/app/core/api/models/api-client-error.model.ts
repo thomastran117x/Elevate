@@ -117,6 +117,9 @@ export function isApiClientClientError(error: unknown): error is ApiClientClient
 /** The code a `[RequireMfa]` route answers with when the session has no fresh step-up proof. */
 export const MFA_REQUIRED_ERROR_CODE = 'MFA_REQUIRED';
 
+/** The code the API answers with when a request's CSRF token is missing or cannot be validated. */
+export const CSRF_VALIDATION_FAILED_ERROR_CODE = 'CSRF_VALIDATION_FAILED';
+
 export function isApiClientErrorCode(error: unknown, code: string): boolean {
   if (isApiClientError(error)) {
     return error.kind === 'client' && error.code === code;

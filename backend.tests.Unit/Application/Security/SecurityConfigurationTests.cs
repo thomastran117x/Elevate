@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Claims;
 
 using backend.main.application.security;
 
@@ -7,6 +8,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Cors.Infrastructure;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.Configuration;
@@ -177,6 +179,31 @@ public class SecurityConfigurationTests
     }
 
     [Fact]
+    public async Task GetAndStoreAnonymousTokens_ShouldPassThePreAuthenticationCheck_WhenSignedIn()
+    {
+        using var services = RealAntiforgeryServices();
+        var signedIn = SignedInUser();
+        var context = new DefaultHttpContext { RequestServices = services, User = signedIn };
+
+        var tokens = services.GetRequiredService<IAntiforgery>().GetAndStoreAnonymousTokens(context);
+
+        context.User.Should().BeSameAs(signedIn, "the signed-in user is restored after issuing");
+        (await PassesPreAuthenticationCheckAsync(services, tokens)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task GetAndStoreTokens_BoundToTheSignedInUser_ShouldFailThePreAuthenticationCheck()
+    {
+        // Why /auth/csrf issues anonymous tokens: a user-bound token can never pass the check.
+        using var services = RealAntiforgeryServices();
+        var context = new DefaultHttpContext { RequestServices = services, User = SignedInUser() };
+
+        var tokens = services.GetRequiredService<IAntiforgery>().GetAndStoreTokens(context);
+
+        (await PassesPreAuthenticationCheckAsync(services, tokens)).Should().BeFalse();
+    }
+
+    [Fact]
     public void AddForwardedHeaders_ShouldParseConfiguredProxies_AndNetworks()
     {
         var options = ForwardedHeadersOptionsFor(new Dictionary<string, string?>
@@ -283,5 +310,30 @@ public class SecurityConfigurationTests
         var result = app.UseHttpsEnforcement();
 
         result.Should().BeSameAs(app);
+    }
+
+    private static ServiceProvider RealAntiforgeryServices()
+    {
+        var services = new ServiceCollection().AddLogging();
+        services.AddDataProtection().UseEphemeralDataProtectionProvider();
+        services.AddCustomCsrf();
+        return services.BuildServiceProvider();
+    }
+
+    private static ClaimsPrincipal SignedInUser() =>
+        new(new ClaimsIdentity(
+            [new Claim(ClaimTypes.NameIdentifier, "42"), new Claim(ClaimTypes.Name, "signed-in")],
+            authenticationType: "Bearer"));
+
+    /// <summary>Validates as UseRefreshCsrfValidation does: before authentication, so anonymously.</summary>
+    private static Task<bool> PassesPreAuthenticationCheckAsync(
+        IServiceProvider services,
+        AntiforgeryTokenSet tokens)
+    {
+        var context = new DefaultHttpContext { RequestServices = services };
+        context.Request.Method = HttpMethods.Post;
+        context.Request.Headers.Cookie = $"{CsrfConfiguration.CsrfCookieName}={tokens.CookieToken}";
+        context.Request.Headers[CsrfConfiguration.CsrfHeaderName] = tokens.RequestToken;
+        return services.GetRequiredService<IAntiforgery>().IsRequestValidAsync(context);
     }
 }

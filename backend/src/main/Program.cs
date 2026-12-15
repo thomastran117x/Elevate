@@ -99,6 +99,8 @@ else
 builder.Services.AddJwtAuth(builder.Configuration);
 builder.Services.AddCustomCors(builder.Configuration);
 builder.Services.AddCustomCsrf();
+// The OpenAPI export has no Redis and issues no tokens; everything else shares the Redis key ring.
+builder.Services.AddAppDataProtection(persistKeysToRedis: !isOpenApiDocumentMode);
 builder.Services.AddInMemoryRateLimiter(builder.Configuration);
 builder.Services.AddCustomRequestTimeouts();
 builder.Services.AddForwardedHeaders(builder.Configuration);
