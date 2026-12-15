@@ -15,6 +15,7 @@ import {
   RecoveryCodesResponse,
 } from '../../../../../../auth/services/auth.service';
 import { ApiClientClientError } from '../../../../../../../core/api/models/api-client-error.model';
+import { DOWNLOAD_URL_LIFETIME_MS } from '../../../../../../../shared/download/download-file';
 
 type AuthSpy = jasmine.SpyObj<
   Pick<AuthService, 'getRecoveryCodeStatus' | 'regenerateRecoveryCodes'>
@@ -294,13 +295,21 @@ describe('RecoveryCodesCardComponent', () => {
       }
     });
 
-    // The URL's delayed revocation is covered by the download helper's own spec.
+    // The URL's delayed revocation is covered by the download helper's own spec. The timer is
+    // still flushed here: left running, it fires inside whichever spec runs next and calls that
+    // spec's revokeObjectURL spy with 'blob:codes'.
     it('downloads the codes as a text file', async () => {
       const createObjectURL = spyOn(URL, 'createObjectURL').and.returnValue('blob:codes');
       spyOn(URL, 'revokeObjectURL');
       const click = spyOn(HTMLAnchorElement.prototype, 'click');
+      jasmine.clock().install();
 
-      button('Download .txt').click();
+      try {
+        button('Download .txt').click();
+        jasmine.clock().tick(DOWNLOAD_URL_LIFETIME_MS);
+      } finally {
+        jasmine.clock().uninstall();
+      }
 
       expect(click).toHaveBeenCalledTimes(1);
       const anchor = click.calls.mostRecent().object as HTMLAnchorElement;
