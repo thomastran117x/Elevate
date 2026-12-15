@@ -51,7 +51,7 @@ namespace backend.main.infrastructure.redis
                     await db.PingAsync();
 
                     var resource = new RedisResource(mux);
-                    state.SwitchToRedis(new CacheService(resource));
+                    state.SwitchToRedis(new CacheService(resource), resource);
 
                     services.AddSingleton<IConnectionMultiplexer>(_ => mux);
                     services.AddSingleton(resource);
