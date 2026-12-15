@@ -84,6 +84,8 @@ dotnet restore backend.sln
 dotnet run --no-launch-profile --project backend/backend.csproj
 ```
 
+Keep `ASPNETCORE_ENVIRONMENT=Development` from the template: `--no-launch-profile` skips `launchSettings.json`, and an unset environment starts as production, which refuses the development placeholder secrets. See [environment name](CONFIGURATION.md#environment-name).
+
 The API defaults to 8090. It validates configuration, connects to PostgreSQL, applies migrations, and starts enabled hosted services. Optional seeding is controlled by `RUN_SEEDERS`.
 
 From `frontend/`:

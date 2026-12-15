@@ -1,11 +1,14 @@
 # ---------------------------------------------------------------------------
 # Shared environment groups (YAML anchors).
 # These are merged into each service's `environment:` via `<<: [*anchor]`.
-# Every value carries a `${VAR:-default}` fallback so `docker compose up` works
-# even without a .env file. Real values come from the root .env (env_file).
+# Real values come from the root .env (env_file); copy .env.example to .env
+# before `docker compose up`. Non-secret settings carry a `${VAR:-default}`
+# fallback. Secrets and the environment name have none: `${VAR:?}` makes
+# Compose refuse to start until .env supplies them, so no secret value is
+# committed here.
 # ---------------------------------------------------------------------------
 x-common-env: &common-env
-  ASPNETCORE_ENVIRONMENT: "${ASPNETCORE_ENVIRONMENT:-Development}"
+  ASPNETCORE_ENVIRONMENT: "${ASPNETCORE_ENVIRONMENT:?Set ASPNETCORE_ENVIRONMENT in .env, see .env.example}"
 
 x-kafka-env: &kafka-env
   KAFKA_BOOTSTRAP_SERVERS: "${KAFKA_BOOTSTRAP_SERVERS:-kafka:9092}"
@@ -94,12 +97,12 @@ services:
     environment:
       <<: [*common-env, *kafka-env, *elasticsearch-env, *sms-mfa-env, *feature-flags-env, *telemetry-env]
       PORT: "${BACKEND_PORT:-8090}"
-      DB_CONNECTION_STRING: "${DB_CONNECTION_STRING:-Host=postgres;Port=5432;Database=appdb;Username=appuser;Password=apppass}"
+      DB_CONNECTION_STRING: "${DB_CONNECTION_STRING:?Set DB_CONNECTION_STRING in .env, see .env.example}"
       REDIS_URL: "${REDIS_URL:-redis:6379}"
-      JWT_SECRET_ACCESS: "${JWT_SECRET_ACCESS:-amazing_secret_key_yup_yes_abcdef123}"
+      JWT_SECRET_ACCESS: "${JWT_SECRET_ACCESS:?Set JWT_SECRET_ACCESS in .env, see .env.example}"
       # Validation-only keys while an access-key rotation overlaps; see docs/operations/key-rotation.md.
       JWT_SECRET_ACCESS_PREVIOUS: "${JWT_SECRET_ACCESS_PREVIOUS:-}"
-      JWT_SECRET_VERIFICATION: "${JWT_SECRET_VERIFICATION:-amazing_verification_secret_yup_yes_abcdef123}"
+      JWT_SECRET_VERIFICATION: "${JWT_SECRET_VERIFICATION:?Set JWT_SECRET_VERIFICATION in .env, see .env.example}"
       LOG_LEVEL: "${LOG_LEVEL:-info}"
       Profile__UsernameChangeCooldownDays: "${PROFILE__USERNAMECHANGECOOLDOWNDAYS:-30}"
       # Topics the backend publishes to (consumed by the workers).
@@ -330,7 +333,7 @@ services:
     environment:
       <<: [*common-env, *kafka-env, *telemetry-env]
       # Writes AccountSecurityEvents in the backend's database; the backend owns the migrations.
-      DB_CONNECTION_STRING: "${DB_CONNECTION_STRING:-Host=postgres;Port=5432;Database=appdb;Username=appuser;Password=apppass}"
+      DB_CONNECTION_STRING: "${DB_CONNECTION_STRING:?Set DB_CONNECTION_STRING in .env, see .env.example}"
       SECURITY_HISTORY_TOPIC: "${SECURITY_HISTORY_TOPIC:-eventxperience-security-history}"
       SECURITY_HISTORY_GROUP_ID: "${SECURITY_HISTORY_GROUP_ID:-security-history-worker}"
       SECURITY_HISTORY_DLQ_TOPIC: "${SECURITY_HISTORY_DLQ_TOPIC:-eventxperience-security-history-dlq}"
@@ -390,7 +393,7 @@ services:
       - "max_replication_slots=10"
     environment:
       POSTGRES_USER: "${POSTGRES_USER:-appuser}"
-      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-apppass}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env, see .env.example}"
       POSTGRES_DB: "${POSTGRES_DB:-appdb}"
       # Pinned so ORDER BY on text keeps linguistic ordering rather than byte order.
       POSTGRES_INITDB_ARGS: "--locale=en_US.utf8"

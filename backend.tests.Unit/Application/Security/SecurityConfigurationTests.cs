@@ -50,11 +50,15 @@ public class SecurityConfigurationTests
         ]);
     }
 
-    [Fact]
-    public void AddCustomCors_ShouldFallbackToLocalhost_WhenOriginsMissing()
+    [Theory]
+    [InlineData("Development")]
+    [InlineData("Testing")]
+    public void AddCustomCors_ShouldFallbackToLocalhost_WhenOriginsMissingOutsideProduction(string environment)
     {
         var services = new ServiceCollection();
-        var config = new ConfigurationBuilder().Build();
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["ASPNETCORE_ENVIRONMENT"] = environment })
+            .Build();
 
         services.AddCustomCors(config);
 
@@ -64,6 +68,27 @@ public class SecurityConfigurationTests
 
         policy.Should().NotBeNull();
         policy!.Origins.Should().Equal("http://localhost:3090");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Production")]
+    [InlineData("Staging")]
+    public void AddCustomCors_ShouldRefuseToStart_WhenOriginsMissingInProduction(string? environment)
+    {
+        var services = new ServiceCollection();
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ASPNETCORE_ENVIRONMENT"] = environment,
+                ["Cors:Origins:0"] = " "
+            })
+            .Build();
+
+        var act = () => services.AddCustomCors(config);
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*Cors:Origins must be configured*");
     }
 
     [Fact]
@@ -224,7 +249,7 @@ public class SecurityConfigurationTests
     }
 
     [Fact]
-    public void UseHttpsEnforcement_ShouldReturnAppUnchanged_InTestLikeEnvironments()
+    public void UseHttpsEnforcement_ShouldReturnTheSameBuilder()
     {
         var services = new ServiceCollection().BuildServiceProvider();
         var app = new ApplicationBuilder(services);

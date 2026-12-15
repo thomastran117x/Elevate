@@ -1,3 +1,5 @@
+using backend.main.application.environment;
+
 namespace backend.main.application.security
 {
     public static class CorsConfiguration
@@ -9,7 +11,17 @@ namespace backend.main.application.security
             IConfiguration config
         )
         {
-            var origins = config.GetSection("Cors:Origins").Get<string[]>() ?? Array.Empty<string>();
+            var origins = (config.GetSection("Cors:Origins").Get<string[]>() ?? Array.Empty<string>())
+                .Where(origin => !string.IsNullOrWhiteSpace(origin))
+                .ToArray();
+
+            // The localhost fallback below is a development convenience. A credentialed
+            // policy outside development must name its real origins explicitly.
+            var environmentName = AppEnvironmentName.Resolve(key => config[key]);
+            if (origins.Length == 0 && !AppEnvironmentName.IsNonProduction(environmentName))
+                throw new InvalidOperationException(
+                    $"Cors:Origins must be configured in the '{environmentName}' environment."
+                );
 
             services.AddCors(options =>
             {

@@ -18,6 +18,8 @@ dotnet run --no-launch-profile --project backend/backend.csproj
 
 Use the SDK selected by `global.json`. Provision PostgreSQL, Redis, Elasticsearch, and reachable Kafka; provider-backed features need their own credentials. Root `.env.example` targets the container network. For host execution, use the host ports in setup and account for Kafka's advertised-listener limitation.
 
+An unset environment name is production. Set `ASPNETCORE_ENVIRONMENT=Development` (as `.env.example` does) for local runs; outside development and test, startup refuses missing, short, or published secrets and requires `Cors:Origins`. See [production secrets](../docs/CONFIGURATION.md#production-secrets).
+
 Normal startup validates settings, verifies database connectivity, applies committed migrations, and optionally seeds data. API startup does not start the seven separate worker executables. `PORT` defaults to 8090; controllers are under `/api` and the club hub is at `/api/hubs/clubs`.
 
 Authentication abuse counters are fixed-window Redis keys shared by API replicas, with independent hashed source-IP and target dimensions. The existing in-memory IP policies remain active as a degraded fallback. Configure budgets under `Auth:AbuseProtection`; see the [configuration guide](../docs/CONFIGURATION.md#authentication-abuse-protection).

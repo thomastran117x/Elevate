@@ -608,7 +608,7 @@ return { redis.call('GET', KEYS[1]) or false, redis.call('GET', KEYS[2]) or fals
 
             return EnvironmentSetting.AuthSmsMfaStepUpSmsEnabled
                 && (!string.IsNullOrWhiteSpace(EnvironmentSetting.TwilioAccountSid)
-                    || EnvironmentSetting.AppEnvironment is "development" or "test" or "testing");
+                    || EnvironmentSetting.IsNonProduction);
         }
 
         private async Task EnforceStartRateLimitAsync(int userId)

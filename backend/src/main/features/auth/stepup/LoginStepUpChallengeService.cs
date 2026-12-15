@@ -833,7 +833,7 @@ namespace backend.main.features.auth.stepup
 
             return EnvironmentSetting.AuthSmsMfaStepUpSmsEnabled &&
                 (!string.IsNullOrWhiteSpace(EnvironmentSetting.TwilioAccountSid)
-                    || EnvironmentSetting.AppEnvironment is "development" or "test" or "testing");
+                    || EnvironmentSetting.IsNonProduction);
         }
 
         private static bool CanUseSms(PendingStepUpState state) => !string.IsNullOrWhiteSpace(state.PhoneNumber);

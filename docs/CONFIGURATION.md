@@ -10,6 +10,17 @@ Outside containers, backend `EnvironmentSetting` searches from `AppContext.BaseD
 
 ASP.NET configuration combines appsettings, environment-specific appsettings, process variables, and command-line values through its providers. Some application settings are read directly from process environment by `EnvironmentSetting` instead of exclusively through `IConfiguration`; consult the consuming options class when overriding them. Standard nested environment keys use double underscores.
 
+### Environment name
+
+The backend and its workers resolve one environment name, using `ENVIRONMENT`, then `ASPNETCORE_ENVIRONMENT`, then `DOTNET_ENVIRONMENT`. Values are trimmed and compared without regard to case. **An unset environment is `production`.** Only `development`, `dev`, `test`, and `testing` count as non-production. Every other name, `staging` included, gets production behaviour:
+
+- startup secret validation (see [production secrets](#production-secrets));
+- HSTS and HTTPS redirection;
+- a required `Cors:Origins` list;
+- no captcha, seed-account, or SMS development bypasses.
+
+Set the environment explicitly in every deployment. Compose requires `ASPNETCORE_ENVIRONMENT` in `.env`; `.env.example` uses `Development`. A host-run backend started with `dotnet run --no-launch-profile` needs the variable too, or it starts as production and refuses the development placeholders.
+
 The frontend generator runs in `frontend/` and uses dotenv's local `.env` plus process variables (process values win). It writes public values into `src/environments/environment.ts`. It does not load the root file automatically. Run generation before builds, type checks, or unit tests; `npm start` and `start:e2e` do it automatically.
 
 ## Addresses and public values
@@ -18,7 +29,7 @@ The frontend generator runs in `frontend/` and uses dotenv's local `.env` plus p
 | --------------------------- | ---------------------------------------------------------------------- |
 | `FRONTEND_URL`              | Public frontend origin; also used in backend/email links               |
 | `BACKEND_URL`               | Browser API base baked into the frontend                               |
-| `CORS_ORIGIN`               | Browser origin accepted by the Compose backend CORS policy             |
+| `CORS_ORIGIN`               | Browser origin accepted by the Compose backend CORS policy (`Cors:Origins`) |
 | `API_PROXY_TARGET`          | Backend origin used by the dev/SSR proxy; supply to the server process |
 | `FRONTEND_BACKEND_URL`      | Compose override for the frontend's browser API base                   |
 | `FRONTEND_API_PROXY_TARGET` | Compose override for its proxy upstream                                |
@@ -81,9 +92,23 @@ Backend gates remove disabled MVC actions/controllers from discovery and OpenAPI
 
 ## Security and application options
 
-Use strong deployment-specific JWT secrets and a valid `AUTH_TOTP_ENCRYPTION_KEY` rather than development fallbacks. Production validation rejects missing/default critical values. SMS enrollment, enforcement, and step-up are controlled by `AUTH_SMS_MFA_ENROLLMENT_ENABLED`, `AUTH_SMS_MFA_ENFORCEMENT_ENABLED`, and `AUTH_SMS_MFA_STEP_UP_SMS_ENABLED`. TOTP has `AUTH_TOTP_MFA_ENROLLMENT_ENABLED` and `AUTH_TOTP_MFA_STEP_UP_ENABLED`; its secrets are encrypted at rest as described in [TOTP secret encryption](#totp-secret-encryption).
+Use strong deployment-specific JWT secrets and a valid `AUTH_TOTP_ENCRYPTION_KEY` rather than development fallbacks; see [production secrets](#production-secrets). SMS enrollment, enforcement, and step-up are controlled by `AUTH_SMS_MFA_ENROLLMENT_ENABLED`, `AUTH_SMS_MFA_ENFORCEMENT_ENABLED`, and `AUTH_SMS_MFA_STEP_UP_SMS_ENABLED`. TOTP has `AUTH_TOTP_MFA_ENROLLMENT_ENABLED` and `AUTH_TOTP_MFA_STEP_UP_ENABLED`; its secrets are encrypted at rest as described in [TOTP secret encryption](#totp-secret-encryption).
 
 Appsettings sections configure CORS, forwarded headers, request timeouts, rate limiting, profile username cooldown, version retention, recurrence, image upload limits, image processing, and orphan-blob cleanup. `Profile__UsernameChangeCooldownDays` is the normal nested override; Compose maps the template's uppercase `PROFILE__USERNAMECHANGECOOLDOWNDAYS` into it. Inspect options classes for accepted names and defaults rather than assuming all keys are flattened template variables.
+
+### Production secrets
+
+Outside a non-production [environment](#environment-name), the API refuses to start unless all of these hold:
+
+- `DB_CONNECTION_STRING`, `REDIS_URL` (or `REDIS_CONNECTION`), `JWT_SECRET_ACCESS` (or legacy `JWT_SECRET_KEY`), `JWT_SECRET_VERIFICATION`, `AZURE_STORAGE_CONNECTION_STRING`, and `AZURE_STORAGE_CONTAINER_NAME` are set. The in-code development defaults do not count.
+- `JWT_SECRET_ACCESS` and `JWT_SECRET_VERIFICATION` are each at least 32 bytes and differ from each other. Generate them with, for example, `openssl rand -base64 48`.
+- No JWT or TOTP key, active or previous, equals a value published in this repository: the in-code defaults, the former Compose and Kubernetes fallbacks, or the `.env.example` and `bin/env.ps1` placeholders. Any value starting with `change_me` is also refused.
+- `AUTH_TOTP_ENCRYPTION_KEY` is base64 of exactly 32 bytes ([TOTP secret encryption](#totp-secret-encryption)).
+- `Cors:Origins` names at least one origin. Outside non-production there is no `http://localhost:3090` fallback.
+
+`Auth:SecurityEvents:IdentifierHashKey`, `Auth:RecoveryCodes:Pepper`, and the passkey relying party apply the same production rule through their own options validation.
+
+Committed deployment files carry no secret values. Compose takes them from `.env` and refuses to start without them; the Kubernetes manifest reads them from a `backend-secrets` Secret ([deployment](DEPLOYMENT.md#kubernetes-assets-and-gaps)). If a deployment ever ran with a committed value, rotate it as described in [key rotation](operations/key-rotation.md).
 
 ### Image uploads
 

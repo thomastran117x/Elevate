@@ -1,3 +1,9 @@
+# Secrets and site-specific values are not committed. Create them out of band
+# before applying this manifest (docs/DEPLOYMENT.md, "Kubernetes"):
+#
+#   kubectl -n eventxperience create secret generic backend-secrets #     --from-literal=postgres-password=... #     --from-literal=db-connection-string='Host=postgres;Port=5432;Database=appdb;Username=appuser;Password=...' #     --from-literal=jwt-secret-access=... #     --from-literal=jwt-secret-verification=... #     --from-literal=totp-encryption-key=... #     --from-literal=security-events-hash-key=... #     --from-literal=recovery-code-pepper=... #     --from-literal=azure-storage-connection-string=...
+#
+#   kubectl -n eventxperience create configmap backend-config #     --from-literal=cors-origin=https://app.example.com #     --from-literal=frontend-url=https://app.example.com #     --from-literal=azure-storage-container-name=...
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -36,7 +42,10 @@ spec:
             - name: POSTGRES_USER
               value: appuser
             - name: POSTGRES_PASSWORD
-              value: apppass
+              valueFrom:
+                secretKeyRef:
+                  name: backend-secrets
+                  key: postgres-password
             - name: POSTGRES_DB
               value: appdb
             - name: PGDATA
@@ -232,8 +241,13 @@ spec:
           env:
             - name: ASPNETCORE_URLS
               value: "http://0.0.0.0:8090"
+            - name: ASPNETCORE_ENVIRONMENT
+              value: "Production"
             - name: DB_CONNECTION_STRING
-              value: "Host=postgres;Port=5432;Database=appdb;Username=appuser;Password=apppass"
+              valueFrom:
+                secretKeyRef:
+                  name: backend-secrets
+                  key: db-connection-string
             - name: REDIS_CONNECTION
               value: "redis:6379"
             - name: KAFKA_BOOTSTRAP_SERVERS
@@ -252,8 +266,51 @@ spec:
               value: "30"
             - name: ELASTICSEARCH_URL
               value: "http://elasticsearch:9200"
-            - name: JWT_SECRET_KEY
-              value: "amazing_secret_key_yup_yes_abcdef123"
+            - name: JWT_SECRET_ACCESS
+              valueFrom:
+                secretKeyRef:
+                  name: backend-secrets
+                  key: jwt-secret-access
+            - name: JWT_SECRET_VERIFICATION
+              valueFrom:
+                secretKeyRef:
+                  name: backend-secrets
+                  key: jwt-secret-verification
+            - name: AUTH_TOTP_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: backend-secrets
+                  key: totp-encryption-key
+            - name: Auth__SecurityEvents__IdentifierHashKey
+              valueFrom:
+                secretKeyRef:
+                  name: backend-secrets
+                  key: security-events-hash-key
+            - name: Auth__RecoveryCodes__Pepper
+              valueFrom:
+                secretKeyRef:
+                  name: backend-secrets
+                  key: recovery-code-pepper
+            - name: AZURE_STORAGE_CONNECTION_STRING
+              valueFrom:
+                secretKeyRef:
+                  name: backend-secrets
+                  key: azure-storage-connection-string
+            - name: AZURE_STORAGE_CONTAINER_NAME
+              valueFrom:
+                configMapKeyRef:
+                  name: backend-config
+                  key: azure-storage-container-name
+            - name: Cors__Origins__0
+              valueFrom:
+                configMapKeyRef:
+                  name: backend-config
+                  key: cors-origin
+            - name: FRONTEND_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: backend-config
+                  key: frontend-url
 ---
 apiVersion: v1
 kind: Service

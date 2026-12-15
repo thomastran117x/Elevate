@@ -282,6 +282,10 @@ public sealed class IntegrationTestEnvironment : IAsyncDisposable
 
     private void SetEnvironmentVariables()
     {
+        // EnvironmentSetting resolves the environment once per process and treats an unset
+        // one as production, so name the test environment before any host first reads it.
+        Environment.SetEnvironmentVariable("ASPNETCORE_ENVIRONMENT", "Testing");
+        Environment.SetEnvironmentVariable("DOTNET_ENVIRONMENT", "Testing");
         Environment.SetEnvironmentVariable("DB_CONNECTION_STRING", PostgresServerConnectionString);
         Environment.SetEnvironmentVariable("REDIS_URL", RedisConnectionString);
         Environment.SetEnvironmentVariable("ELASTICSEARCH_URL", ElasticsearchUrl);

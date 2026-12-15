@@ -1,3 +1,4 @@
+using backend.main.application.security;
 using backend.main.shared.utilities.logger;
 using backend.main.utilities;
 
@@ -66,27 +67,47 @@ namespace backend.main.application.environment
         private static readonly IReadOnlyList<string> _totpEncryptionKeysPrevious;
         private static readonly string _appEnvironment;
         private static readonly string _logLevel;
+        private static readonly HashSet<string> _configuredRequiredKeys = new(StringComparer.Ordinal);
         private const string DefaultJwtSecretAccess = "unit_test_secret_12345678901234567890";
         private const string DefaultJwtSecretVerification =
             "unit_test_verification_secret_12345678901234567890";
         private const string DefaultTotpEncryptionKey = "dW5pdF90ZXN0X3RvdHBfZW5jcnlwdGlvbl9rZXkxMjM=";
+        private const string PlaceholderSecretPrefix = "change_me";
+
+        // Every secret value that has been published in this repository: the in-code
+        // defaults above, Compose fallbacks, .env.example, bin/env.ps1, and the
+        // Kubernetes manifest. Anyone can read these, so production refuses them.
+        private static readonly HashSet<string> PublishedSecrets = new(StringComparer.Ordinal)
+        {
+            DefaultJwtSecretAccess,
+            DefaultJwtSecretVerification,
+            DefaultTotpEncryptionKey,
+            "amazing_secret_key_yup_yes_abcdef123",
+            "amazing_verification_secret_yup_yes_abcdef123",
+            "change_me_access_secret_12345678901234567890",
+            "change_me_verification_secret_12345678901234567890",
+            "change_me_dev_secret",
+        };
 
         static EnvironmentSetting()
         {
             _runningInContainer = IsRunningInContainer();
             TryLoadEnvFile();
 
-            _dbConnectionString = GetOrDefault(
+            _dbConnectionString = GetRequiredOrDefault(
+                "DB_CONNECTION_STRING",
                 ["DB_CONNECTION_STRING"],
                 "Host=localhost;Port=5432;Database=database;Username=postgres;Password=password123"
             );
 
-            _redisConnection = GetOrDefault(
+            _redisConnection = GetRequiredOrDefault(
+                "REDIS_URL",
                 ["REDIS_URL", "REDIS_CONNECTION"],
                 "localhost:6379"
             );
 
-            _jwtSecretKeyAccess = GetOrDefault(
+            _jwtSecretKeyAccess = GetRequiredOrDefault(
+                "JWT_SECRET_ACCESS",
                 ["JWT_SECRET_ACCESS", "JWT_SECRET_KEY"],
                 DefaultJwtSecretAccess
             );
@@ -94,7 +115,8 @@ namespace backend.main.application.environment
             // Validation-only keys from an overlapping rotation; see JwtSigningKeyRing.
             _jwtSecretKeyAccessPrevious = ParseList(GetOptional(["JWT_SECRET_ACCESS_PREVIOUS"]));
 
-            _jwtSecretKeyVerification = GetOrDefault(
+            _jwtSecretKeyVerification = GetRequiredOrDefault(
+                "JWT_SECRET_VERIFICATION",
                 ["JWT_SECRET_VERIFICATION"],
                 DefaultJwtSecretVerification
             );
@@ -224,10 +246,7 @@ namespace backend.main.application.environment
             // Decrypt-only keys from an overlapping rotation; see TotpSecretProtector.
             _totpEncryptionKeysPrevious = ParseList(GetOptional(["AUTH_TOTP_ENCRYPTION_KEYS_PREVIOUS"]));
 
-            _appEnvironment = (
-                GetOptional(["ENVIRONMENT", "ASPNETCORE_ENVIRONMENT", "DOTNET_ENVIRONMENT"])
-                ?? "development"
-            ).ToLowerInvariant();
+            _appEnvironment = AppEnvironmentName.Resolve(Environment.GetEnvironmentVariable);
             _logLevel = GetOrDefault(["LOG_LEVEL"], "info").ToLowerInvariant();
         }
 
@@ -264,6 +283,18 @@ namespace backend.main.application.environment
 
         private static string GetOrDefault(string[] keys, string fallback) =>
             GetOptional(keys) ?? fallback;
+
+        // Like GetOrDefault, but records whether the value was actually supplied, so
+        // Validate() can tell a configured value from the development fallback.
+        private static string GetRequiredOrDefault(string requiredName, string[] keys, string fallback)
+        {
+            var value = GetOptional(keys);
+            if (value is null)
+                return fallback;
+
+            _configuredRequiredKeys.Add(requiredName);
+            return value;
+        }
 
         private static IReadOnlyList<string> ParseList(string? rawValue) =>
             string.IsNullOrWhiteSpace(rawValue)
@@ -353,60 +384,78 @@ namespace backend.main.application.environment
         public static bool AuthTotpMfaStepUpEnabled =>
             GetBoolOrDefault(["AUTH_TOTP_MFA_STEP_UP_ENABLED"], true);
         public static string AppEnvironment => _appEnvironment;
+        public static bool IsNonProduction => AppEnvironmentName.IsNonProduction(_appEnvironment);
         public static string LogLevel => _logLevel;
+
+        /// <summary>
+        /// Loads any local <c>.env</c> file into the process environment. Call it before the host
+        /// builds its configuration: the environment-variable providers take a snapshot when they
+        /// are built, so values loaded later would be visible here but not through
+        /// <see cref="IConfiguration"/> (the environment name, <c>Cors__Origins__0</c>, and so on).
+        /// </summary>
+        public static void Load()
+        {
+            // Touching the class runs the static constructor, which does the loading.
+        }
 
         public static void Validate()
         {
-            if (_appEnvironment is "development" or "test" or "testing")
+            if (IsNonProduction)
             {
-                Logger.Warn("Skipping environment validation (dev/test mode).");
+                Logger.Warn($"Skipping environment validation ({_appEnvironment} environment).");
                 return;
             }
 
-            var required = new Dictionary<string, string>
-            {
-                { "DB_CONNECTION_STRING", _dbConnectionString },
-                { "REDIS_URL", _redisConnection },
-                { "JWT_SECRET_ACCESS", _jwtSecretKeyAccess },
-                { "JWT_SECRET_VERIFICATION", _jwtSecretKeyVerification },
-                { "AZURE_STORAGE_CONNECTION_STRING", _azureStorageConnectionString ?? "" },
-                { "AZURE_STORAGE_CONTAINER_NAME", _azureStorageContainerName ?? "" }
-            };
-
-            var missing = required
-                .Where(kv => string.IsNullOrWhiteSpace(kv.Value))
-                .Select(kv => kv.Key)
+            var missing = new[] { "DB_CONNECTION_STRING", "REDIS_URL", "JWT_SECRET_ACCESS", "JWT_SECRET_VERIFICATION" }
+                .Where(name => !_configuredRequiredKeys.Contains(name))
                 .ToList();
 
-            if (missing.Any())
+            if (string.IsNullOrWhiteSpace(_azureStorageConnectionString))
+                missing.Add("AZURE_STORAGE_CONNECTION_STRING");
+            if (string.IsNullOrWhiteSpace(_azureStorageContainerName))
+                missing.Add("AZURE_STORAGE_CONTAINER_NAME");
+
+            if (missing.Count > 0)
                 throw new InvalidOperationException(
                     $"Missing required environment variables: {string.Join(", ", missing)}"
                 );
 
-            if (
-                _jwtSecretKeyAccess == DefaultJwtSecretAccess
-                || _jwtSecretKeyVerification == DefaultJwtSecretVerification
-            )
+            if (IsPublishedSecret(_jwtSecretKeyAccess) || IsPublishedSecret(_jwtSecretKeyVerification))
             {
                 throw new InvalidOperationException(
                     "Production JWT secrets must be configured and cannot use fallback values."
                 );
             }
 
+            if (System.Text.Encoding.UTF8.GetByteCount(_jwtSecretKeyAccess) < JwtSigningKeyRing.MinimumSecretBytes)
+                throw new InvalidOperationException(
+                    $"JWT_SECRET_ACCESS must be at least {JwtSigningKeyRing.MinimumSecretBytes} bytes."
+                );
+
+            if (System.Text.Encoding.UTF8.GetByteCount(_jwtSecretKeyVerification) < JwtSigningKeyRing.MinimumSecretBytes)
+                throw new InvalidOperationException(
+                    $"JWT_SECRET_VERIFICATION must be at least {JwtSigningKeyRing.MinimumSecretBytes} bytes."
+                );
+
+            if (string.Equals(_jwtSecretKeyAccess, _jwtSecretKeyVerification, StringComparison.Ordinal))
+                throw new InvalidOperationException(
+                    "JWT_SECRET_ACCESS and JWT_SECRET_VERIFICATION must be different keys."
+                );
+
             foreach (var previous in _jwtSecretKeyAccessPrevious)
             {
-                if (previous == DefaultJwtSecretAccess || previous == _jwtSecretKeyAccess)
+                if (IsPublishedSecret(previous) || previous == _jwtSecretKeyAccess)
                     throw new InvalidOperationException(
                         "JWT_SECRET_ACCESS_PREVIOUS cannot contain the fallback value or the active JWT_SECRET_ACCESS."
                     );
 
-                if (System.Text.Encoding.UTF8.GetByteCount(previous) < 32)
+                if (System.Text.Encoding.UTF8.GetByteCount(previous) < JwtSigningKeyRing.MinimumSecretBytes)
                     throw new InvalidOperationException(
-                        "Each JWT_SECRET_ACCESS_PREVIOUS key must be at least 32 bytes."
+                        $"Each JWT_SECRET_ACCESS_PREVIOUS key must be at least {JwtSigningKeyRing.MinimumSecretBytes} bytes."
                     );
             }
 
-            if (_totpEncryptionKey == DefaultTotpEncryptionKey)
+            if (IsPublishedSecret(_totpEncryptionKey))
                 throw new InvalidOperationException(
                     "AUTH_TOTP_ENCRYPTION_KEY must be configured for production and cannot use the fallback value."
                 );
@@ -426,7 +475,7 @@ namespace backend.main.application.environment
 
             foreach (var previous in _totpEncryptionKeysPrevious)
             {
-                if (previous == DefaultTotpEncryptionKey || previous == _totpEncryptionKey)
+                if (IsPublishedSecret(previous) || previous == _totpEncryptionKey)
                     throw new InvalidOperationException(
                         "AUTH_TOTP_ENCRYPTION_KEYS_PREVIOUS cannot contain the fallback value or the active AUTH_TOTP_ENCRYPTION_KEY."
                     );
@@ -446,6 +495,10 @@ namespace backend.main.application.environment
 
             Logger.Info("Environment variables validated successfully.");
         }
+
+        private static bool IsPublishedSecret(string value) =>
+            PublishedSecrets.Contains(value)
+            || value.StartsWith(PlaceholderSecretPrefix, StringComparison.OrdinalIgnoreCase);
     }
 }
 
