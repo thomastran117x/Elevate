@@ -2,6 +2,7 @@ using System.Net.Mail;
 
 using backend.main.shared.providers.messages;
 
+using MailKit;
 using MailKit.Security;
 
 using MimeKit;
@@ -37,7 +38,7 @@ public sealed class SmtpEmailSender : IEmailSender
 
         await client.ConnectAsync(_options.SmtpServer!, _options.SmtpPort, socketOptions, cancellationToken);
         await client.AuthenticateAsync(_options.Username!, _options.Password!, cancellationToken);
-        await client.SendAsync(email, cancellationToken);
+        await client.SendAsync(new SendRequest(email), cancellationToken);
         await client.DisconnectAsync(true, cancellationToken);
     }
 
