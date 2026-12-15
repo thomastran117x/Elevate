@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text.RegularExpressions;
 using System.Runtime.Loader;
 
 using FluentAssertions;
@@ -37,8 +38,38 @@ public class EnvironmentSettingTests
         harness.GetString("JwtSecretKeyAccess").Should().Be("unit_test_secret_12345678901234567890");
         harness.GetString("JwtSecretKeyVerification").Should().Be("unit_test_verification_secret_12345678901234567890");
         harness.GetString("FrontendBaseUrl").Should().Be("http://localhost:3090");
-        harness.GetString("AppEnvironment").Should().Be("development");
+        harness.GetString("AppEnvironment").Should().Be("production");
+        harness.GetBool("IsNonProduction").Should().BeFalse();
         harness.GetString("LogLevel").Should().Be("info");
+    }
+
+    [Fact]
+    public void Validate_ShouldTreatAnUnsetEnvironmentAsProduction()
+    {
+        using var scope = new EnvironmentVariableScope(new Dictionary<string, string?>
+        {
+            ["DOTNET_RUNNING_IN_CONTAINER"] = "true",
+            ["ENVIRONMENT"] = null,
+            ["ASPNETCORE_ENVIRONMENT"] = null,
+            ["DOTNET_ENVIRONMENT"] = null,
+            ["DB_CONNECTION_STRING"] = null,
+            ["REDIS_URL"] = null,
+            ["REDIS_CONNECTION"] = null,
+            ["JWT_SECRET_ACCESS"] = null,
+            ["JWT_SECRET_KEY"] = null,
+            ["JWT_SECRET_VERIFICATION"] = null,
+            ["AZURE_STORAGE_CONNECTION_STRING"] = null,
+            ["AZURE_STORAGE_CONTAINER_NAME"] = null
+        });
+
+        using var harness = EnvironmentSettingHarness.Load();
+
+        harness.Invoking(h => h.Validate())
+            .Should().Throw<TargetInvocationException>()
+            .WithInnerException<InvalidOperationException>()
+            .WithMessage(
+                "*Missing required environment variables: DB_CONNECTION_STRING, REDIS_URL, JWT_SECRET_ACCESS, " +
+                "JWT_SECRET_VERIFICATION, AZURE_STORAGE_CONNECTION_STRING, AZURE_STORAGE_CONTAINER_NAME*");
     }
 
     [Fact]
@@ -182,6 +213,8 @@ public class EnvironmentSettingTests
         {
             ["DOTNET_RUNNING_IN_CONTAINER"] = "true",
             ["ENVIRONMENT"] = "production",
+            ["DB_CONNECTION_STRING"] = "Server=db;Database=prod;",
+            ["REDIS_URL"] = "redis:6379",
             ["JWT_SECRET_ACCESS"] = "production-access-secret-1234567890",
             ["JWT_SECRET_VERIFICATION"] = "production-verification-secret-1234567890",
             ["AZURE_STORAGE_CONNECTION_STRING"] = null,
@@ -196,19 +229,20 @@ public class EnvironmentSettingTests
             .WithMessage("*Missing required environment variables: AZURE_STORAGE_CONNECTION_STRING, AZURE_STORAGE_CONTAINER_NAME*");
     }
 
-    [Fact]
-    public void Validate_ShouldThrowWhenProductionJwtSecretsUseFallbackValues()
+    [Theory]
+    [InlineData("JWT_SECRET_ACCESS", "unit_test_secret_12345678901234567890")]
+    [InlineData("JWT_SECRET_ACCESS", "amazing_secret_key_yup_yes_abcdef123")]
+    [InlineData("JWT_SECRET_ACCESS", "change_me_access_secret_12345678901234567890")]
+    [InlineData("JWT_SECRET_ACCESS", "change_me_dev_secret")]
+    [InlineData("JWT_SECRET_ACCESS", "CHANGE_ME_any_other_placeholder_value_123456")]
+    [InlineData("JWT_SECRET_VERIFICATION", "unit_test_verification_secret_12345678901234567890")]
+    [InlineData("JWT_SECRET_VERIFICATION", "amazing_verification_secret_yup_yes_abcdef123")]
+    [InlineData("JWT_SECRET_VERIFICATION", "change_me_verification_secret_12345678901234567890")]
+    public void Validate_ShouldRejectPublishedJwtSecrets(string variable, string publishedValue)
     {
-        using var scope = new EnvironmentVariableScope(new Dictionary<string, string?>
-        {
-            ["DOTNET_RUNNING_IN_CONTAINER"] = "true",
-            ["ENVIRONMENT"] = "production",
-            ["AZURE_STORAGE_CONNECTION_STRING"] = "UseDevelopmentStorage=true",
-            ["AZURE_STORAGE_CONTAINER_NAME"] = "images",
-            ["JWT_SECRET_ACCESS"] = null,
-            ["JWT_SECRET_KEY"] = null,
-            ["JWT_SECRET_VERIFICATION"] = null
-        });
+        var configuration = ProductionConfiguration(null);
+        configuration[variable] = publishedValue;
+        using var scope = new EnvironmentVariableScope(configuration);
 
         using var harness = EnvironmentSettingHarness.Load();
 
@@ -216,6 +250,92 @@ public class EnvironmentSettingTests
             .Should().Throw<TargetInvocationException>()
             .WithInnerException<InvalidOperationException>()
             .WithMessage("*Production JWT secrets must be configured and cannot use fallback values.*");
+    }
+
+    [Theory]
+    [InlineData("JWT_SECRET_ACCESS", "*JWT_SECRET_ACCESS must be at least 32 bytes*")]
+    [InlineData("JWT_SECRET_VERIFICATION", "*JWT_SECRET_VERIFICATION must be at least 32 bytes*")]
+    public void Validate_ShouldRejectShortJwtSecrets(string variable, string message)
+    {
+        var configuration = ProductionConfiguration(null);
+        configuration[variable] = "short-but-not-a-placeholder-31b";
+        using var scope = new EnvironmentVariableScope(configuration);
+
+        using var harness = EnvironmentSettingHarness.Load();
+
+        harness.Invoking(h => h.Validate())
+            .Should().Throw<TargetInvocationException>()
+            .WithInnerException<InvalidOperationException>()
+            .WithMessage(message);
+    }
+
+    [Fact]
+    public void Validate_ShouldRejectReusingTheAccessSecretForVerification()
+    {
+        var configuration = ProductionConfiguration(null);
+        configuration["JWT_SECRET_VERIFICATION"] = configuration["JWT_SECRET_ACCESS"];
+        using var scope = new EnvironmentVariableScope(configuration);
+
+        using var harness = EnvironmentSettingHarness.Load();
+
+        harness.Invoking(h => h.Validate())
+            .Should().Throw<TargetInvocationException>()
+            .WithInnerException<InvalidOperationException>()
+            .WithMessage("*JWT_SECRET_ACCESS and JWT_SECRET_VERIFICATION must be different keys*");
+    }
+
+    [Fact]
+    public void Validate_ShouldRejectTheFallbackTotpKey()
+    {
+        var configuration = ProductionConfiguration(null);
+        configuration["AUTH_TOTP_ENCRYPTION_KEY"] = null;
+        using var scope = new EnvironmentVariableScope(configuration);
+
+        using var harness = EnvironmentSettingHarness.Load();
+
+        harness.Invoking(h => h.Validate())
+            .Should().Throw<TargetInvocationException>()
+            .WithInnerException<InvalidOperationException>()
+            .WithMessage("*AUTH_TOTP_ENCRYPTION_KEY must be configured for production*");
+    }
+
+    [Fact]
+    public void Validate_ShouldRejectTheJwtSecretsCommittedInEnvExample()
+    {
+        var committed = ReadEnvExample();
+        var configuration = ProductionConfiguration(null);
+        configuration["JWT_SECRET_ACCESS"] = committed["JWT_SECRET_ACCESS"];
+        configuration["JWT_SECRET_VERIFICATION"] = committed["JWT_SECRET_VERIFICATION"];
+        using var scope = new EnvironmentVariableScope(configuration);
+
+        using var harness = EnvironmentSettingHarness.Load();
+
+        harness.Invoking(h => h.Validate())
+            .Should().Throw<TargetInvocationException>()
+            .WithInnerException<InvalidOperationException>()
+            .WithMessage("*cannot use fallback values*");
+    }
+
+    [Theory]
+    [InlineData("docker-compose.yml")]
+    [InlineData("eventxperience.yml")]
+    public void DeploymentFiles_ShouldNotCommitSecretValues(string fileName)
+    {
+        var content = File.ReadAllText(Path.Combine(FindRepositoryRoot(), fileName));
+        const string secretNames =
+            "JWT_SECRET_ACCESS|JWT_SECRET_ACCESS_PREVIOUS|JWT_SECRET_KEY|JWT_SECRET_VERIFICATION|" +
+            "AUTH_TOTP_ENCRYPTION_KEY|AUTH_TOTP_ENCRYPTION_KEYS_PREVIOUS|AUTH_SECURITY_EVENTS_HASH_KEY|" +
+            "AUTH_RECOVERY_CODE_PEPPER|POSTGRES_PASSWORD|DB_CONNECTION_STRING";
+
+        // Compose: a secret variable must not carry a non-empty ${VAR:-fallback}.
+        Regex.IsMatch(content, $@"\$\{{({secretNames}):-[^}}]+\}}")
+            .Should().BeFalse($"{fileName} must not supply a fallback secret value");
+        // Kubernetes: a secret variable must come from a secretKeyRef, not an inline value.
+        Regex.IsMatch(content, $@"name:\s*({secretNames})\s*\r?\n\s*value:")
+            .Should().BeFalse($"{fileName} must not inline a secret value");
+        // Compose/Kubernetes key: value form with a literal.
+        Regex.IsMatch(content, $@"^\s*({secretNames}):\s*""?[^$""\s]", RegexOptions.Multiline)
+            .Should().BeFalse($"{fileName} must not hard-code a secret value");
     }
 
     [Fact]
@@ -317,6 +437,25 @@ public class EnvironmentSettingTests
         ["AZURE_STORAGE_CONTAINER_NAME"] = "images",
         ["AUTH_TOTP_ENCRYPTION_KEY"] = "cHJvZHVjdGlvbl90b3RwX2tleV8zMmJ5dGVzMTIzNDU="
     };
+
+    private static Dictionary<string, string> ReadEnvExample() =>
+        File.ReadAllLines(Path.Combine(FindRepositoryRoot(), ".env.example"))
+            .Select(line => line.Trim())
+            .Where(line => line.Length > 0 && !line.StartsWith('#') && line.Contains('='))
+            .Select(line => line.Split('=', 2))
+            .GroupBy(parts => parts[0])
+            .ToDictionary(group => group.Key, group => group.Last()[1]);
+
+    private static string FindRepositoryRoot()
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory != null; directory = directory.Parent)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "backend.sln")))
+                return directory.FullName;
+        }
+
+        throw new InvalidOperationException("Could not locate the repository root (backend.sln).");
+    }
 
     private sealed class EnvironmentSettingHarness : IDisposable
     {
