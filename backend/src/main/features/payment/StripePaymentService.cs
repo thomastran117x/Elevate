@@ -86,9 +86,11 @@ namespace backend.main.features.payment
                 var cancelUrl = Environment.GetEnvironmentVariable("STRIPE_CANCEL_URL")
                     ?? "http://localhost:4200/payment/cancel";
 
+                // Payment methods come from the Stripe Dashboard: Stripe.net 53 dropped the
+                // per-session PaymentMethodTypes list. The webhook therefore cannot assume a
+                // completed session has been paid; see HandleWebhook.
                 var options = new SessionCreateOptions
                 {
-                    PaymentMethodTypes = new List<string> { "card" },
                     LineItems = new List<SessionLineItemOptions>
                     {
                         new SessionLineItemOptions
@@ -171,32 +173,29 @@ namespace backend.main.features.payment
             {
                 var stripeEvent = EventUtility.ConstructEvent(payload, signature, _webhookSecret);
 
+                var session = stripeEvent.Data.Object as Session;
+                if (session == null)
+                    return;
+
                 if (stripeEvent.Type == EventTypes.CheckoutSessionCompleted)
                 {
-                    var session = stripeEvent.Data.Object as Session;
-                    if (session == null)
-                        return;
-
-                    var payment = await _paymentRepository.GetByExternalSessionIdAsync(session.Id);
-                    if (payment == null)
-                        return;
-
-                    await _paymentRepository.UpdateStatusAsync(
-                        payment.Id,
-                        PaymentStatus.Succeeded,
-                        session.PaymentIntentId);
+                    // Completing checkout is not the same as paying. A delayed method such as a
+                    // bank debit completes the session while still "unpaid" and settles later
+                    // through the async_payment events below, so leave the payment Pending.
+                    if (session.PaymentStatus is "paid" or "no_payment_required")
+                        await UpdateSessionPaymentAsync(session, PaymentStatus.Succeeded, session.PaymentIntentId);
+                }
+                else if (stripeEvent.Type == EventTypes.CheckoutSessionAsyncPaymentSucceeded)
+                {
+                    await UpdateSessionPaymentAsync(session, PaymentStatus.Succeeded, session.PaymentIntentId);
+                }
+                else if (stripeEvent.Type == EventTypes.CheckoutSessionAsyncPaymentFailed)
+                {
+                    await UpdateSessionPaymentAsync(session, PaymentStatus.Failed, session.PaymentIntentId);
                 }
                 else if (stripeEvent.Type == EventTypes.CheckoutSessionExpired)
                 {
-                    var session = stripeEvent.Data.Object as Session;
-                    if (session == null)
-                        return;
-
-                    var payment = await _paymentRepository.GetByExternalSessionIdAsync(session.Id);
-                    if (payment == null)
-                        return;
-
-                    await _paymentRepository.UpdateStatusAsync(payment.Id, PaymentStatus.Failed, null);
+                    await UpdateSessionPaymentAsync(session, PaymentStatus.Failed, null);
                 }
             }
             catch (StripeException e)
@@ -212,6 +211,20 @@ namespace backend.main.features.payment
                 Logger.Error($"[StripePaymentService] HandleWebhook failed: {e}");
                 throw new InternalServerErrorException();
             }
+        }
+
+        /// <summary>
+        /// Moves the payment behind a Checkout session to <paramref name="status"/>. Sessions this
+        /// service did not create (another integration on the same Stripe account) are ignored.
+        /// </summary>
+        private async Task UpdateSessionPaymentAsync(
+            Session session, PaymentStatus status, string? paymentIntentId)
+        {
+            var payment = await _paymentRepository.GetByExternalSessionIdAsync(session.Id);
+            if (payment == null)
+                return;
+
+            await _paymentRepository.UpdateStatusAsync(payment.Id, status, paymentIntentId);
         }
 
         public async Task<Payment> RefundPayment(int paymentId, int requestingUserId)
