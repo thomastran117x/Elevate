@@ -4,7 +4,7 @@ The repository supplies a Docker Compose development stack, application Dockerfi
 
 ## Docker Compose
 
-From the repository root, prepare `.env` from `.env.example` without overwriting an existing file, then run:
+From the repository root, prepare `.env` from `.env.example` without overwriting an existing file. Compose refuses to start until `.env` supplies `ASPNETCORE_ENVIRONMENT`, `DB_CONNECTION_STRING`, `POSTGRES_PASSWORD`, `JWT_SECRET_ACCESS`, and `JWT_SECRET_VERIFICATION`; no secret has a committed fallback. The `.env.example` values are development placeholders that the API refuses outside a development or test [environment](CONFIGURATION.md#environment-name). Then run:
 
 ```powershell
 docker compose up --build -d
@@ -34,6 +34,7 @@ Public environment values and frontend flags are baked into the build. Rebuild f
 
 ## Production configuration and operations
 
+- Set the environment name explicitly. An unset name is treated as production, which validates secrets at startup; see [production secrets](CONFIGURATION.md#production-secrets).
 - Supply deployment-specific JWT signing secrets, a valid TOTP encryption key, a security-event identifier hash key (`Auth__SecurityEvents__IdentifierHashKey`, or `AUTH_SECURITY_EVENTS_HASH_KEY` under Compose), a recovery-code pepper (`Auth__RecoveryCodes__Pepper`, or `AUTH_RECOVERY_CODE_PEPPER`), provider credentials, and trusted proxy/CORS/host settings. Keep server secrets out of frontend build configuration and source control.
 - Set the passkey relying party (`Auth__Passkeys__RelyingPartyId` and `Auth__Passkeys__Origins__0`, or `AUTH_PASSKEYS_RP_ID` and `AUTH_PASSKEYS_ORIGIN` under Compose) before users enroll, or rely on an https `FRONTEND_URL`. Changing the RP ID later orphans every registered passkey. See [passkeys](CONFIGURATION.md#passkeys).
 - Terminate TLS through the chosen ingress/reverse proxy, configure forwarded headers to match it, and preserve cookies, authorization headers, and WebSocket upgrades. `/api/hubs/clubs` also requires support for long-lived connections.
@@ -111,4 +112,6 @@ Recording never waits on the database or Kafka, so neither can fail a sign-in or
 
 [`eventxperience.yml`](../eventxperience.yml) supplies namespace, service, deployment, and storage resources for a local cluster. [`bin/k8.ps1`](../bin/k8.ps1), exposed by `.\app.ps1 k8`, builds local images, applies the manifest, waits for core deployments, and starts port forwarding. It builds for `linux/arm64` and assumes those image tags are available to the target cluster; it does not publish them to a registry.
 
-Review and adapt these assets before using them: the helper does not build the SMS, media, or security history worker images, the manifest has no media or security history worker deployment, the manifest lacks the club indexer and the Compose Kafka Connect/outbox initialization path, credentials include development defaults/empty provider values, and frontend production SSR packaging and ingress/TLS are not supplied. Do not assume Kubernetes has functional parity with Compose. Complete image delivery, secret management, persistent storage, connector/topic provisioning, rollout probes, and infrastructure security for the intended environment as a separate implementation task.
+The manifest commits no secret values and sets `ASPNETCORE_ENVIRONMENT=Production` on the API. Before applying it, create the `backend-secrets` Secret and the `backend-config` ConfigMap it references, using the `kubectl create` commands in the manifest's header comment. The API refuses to start if either is missing or holds a placeholder.
+
+Review and adapt these assets before using them: the helper does not build the SMS, media, or security history worker images, the manifest has no media or security history worker deployment, the manifest lacks the club indexer and the Compose Kafka Connect/outbox initialization path, worker provider credentials are empty, and frontend production SSR packaging and ingress/TLS are not supplied. Do not assume Kubernetes has functional parity with Compose. Complete image delivery, secret management, persistent storage, connector/topic provisioning, rollout probes, and infrastructure security for the intended environment as a separate implementation task.
