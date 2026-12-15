@@ -247,7 +247,7 @@ public class StripePaymentServiceTests
         var eventsService = new Mock<IEventsService>();
         var service = CreateService(repository: repository, eventsService: eventsService);
 
-        var payload = CheckoutCompletedPayload("sess_paused");
+        var payload = CheckoutSessionPayload("checkout.session.completed", "sess_paused", "paid");
 
         await service.HandleWebhook(payload, SignPayload(payload));
 
@@ -259,6 +259,120 @@ public class StripePaymentServiceTests
         eventsService.Verify(
             service => service.GetEvent(It.IsAny<int>()),
             Times.Never);
+    }
+
+    [Theory]
+    [InlineData("paid")]
+    [InlineData("no_payment_required")]
+    public async Task HandleWebhook_ShouldMarkSucceeded_WhenACompletedSessionIsSettled(string paymentStatus)
+    {
+        var repository = RepositoryWithPendingPayment("sess_settled", paymentId: 41);
+        var service = CreateService(repository: repository);
+
+        var payload = CheckoutSessionPayload("checkout.session.completed", "sess_settled", paymentStatus);
+
+        await service.HandleWebhook(payload, SignPayload(payload));
+
+        repository.Verify(
+            repo => repo.UpdateStatusAsync(41, PaymentStatus.Succeeded, "pi_test"),
+            Times.Once);
+    }
+
+    /// <summary>
+    /// Payment methods now come from the Stripe Dashboard, so a delayed method such as a bank
+    /// debit can complete checkout before any money has moved. That must not count as paid.
+    /// </summary>
+    [Fact]
+    public async Task HandleWebhook_ShouldLeavePaymentPending_WhenACompletedSessionIsUnpaid()
+    {
+        var repository = RepositoryWithPendingPayment("sess_unpaid", paymentId: 42);
+        var service = CreateService(repository: repository);
+
+        var payload = CheckoutSessionPayload("checkout.session.completed", "sess_unpaid", "unpaid");
+
+        await service.HandleWebhook(payload, SignPayload(payload));
+
+        repository.Verify(
+            repo => repo.UpdateStatusAsync(It.IsAny<int>(), It.IsAny<PaymentStatus>(), It.IsAny<string?>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task HandleWebhook_ShouldMarkSucceeded_WhenADelayedPaymentSettles()
+    {
+        var repository = RepositoryWithPendingPayment("sess_async_ok", paymentId: 43);
+        var service = CreateService(repository: repository);
+
+        var payload = CheckoutSessionPayload(
+            "checkout.session.async_payment_succeeded", "sess_async_ok", "paid");
+
+        await service.HandleWebhook(payload, SignPayload(payload));
+
+        repository.Verify(
+            repo => repo.UpdateStatusAsync(43, PaymentStatus.Succeeded, "pi_test"),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task HandleWebhook_ShouldMarkFailed_WhenADelayedPaymentFails()
+    {
+        var repository = RepositoryWithPendingPayment("sess_async_failed", paymentId: 44);
+        var service = CreateService(repository: repository);
+
+        var payload = CheckoutSessionPayload(
+            "checkout.session.async_payment_failed", "sess_async_failed", "unpaid");
+
+        await service.HandleWebhook(payload, SignPayload(payload));
+
+        repository.Verify(
+            repo => repo.UpdateStatusAsync(44, PaymentStatus.Failed, "pi_test"),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task HandleWebhook_ShouldMarkFailed_WhenASessionExpires()
+    {
+        var repository = RepositoryWithPendingPayment("sess_expired", paymentId: 45);
+        var service = CreateService(repository: repository);
+
+        var payload = CheckoutSessionPayload("checkout.session.expired", "sess_expired", "unpaid");
+
+        await service.HandleWebhook(payload, SignPayload(payload));
+
+        repository.Verify(
+            repo => repo.UpdateStatusAsync(45, PaymentStatus.Failed, null),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task HandleWebhook_ShouldIgnoreSessionsItDidNotCreate()
+    {
+        var repository = new Mock<IPaymentRepository>();
+        var service = CreateService(repository: repository);
+
+        var payload = CheckoutSessionPayload(
+            "checkout.session.async_payment_succeeded", "sess_foreign", "paid");
+
+        await service.HandleWebhook(payload, SignPayload(payload));
+
+        repository.Verify(
+            repo => repo.UpdateStatusAsync(It.IsAny<int>(), It.IsAny<PaymentStatus>(), It.IsAny<string?>()),
+            Times.Never);
+    }
+
+    private static Mock<IPaymentRepository> RepositoryWithPendingPayment(string sessionId, int paymentId)
+    {
+        var repository = new Mock<IPaymentRepository>();
+        repository.Setup(repo => repo.GetByExternalSessionIdAsync(sessionId))
+            .ReturnsAsync(new PaymentEntity
+            {
+                Id = paymentId,
+                UserId = 9,
+                EventId = 15,
+                Status = PaymentStatus.Pending,
+                ExternalSessionId = sessionId
+            });
+        return repository;
     }
 
     private static backend.main.features.events.Events PayableEvent(
@@ -275,21 +389,23 @@ public class StripePaymentServiceTests
         };
 
     /// <summary>
-    /// A minimal <c>checkout.session.completed</c> event. The API version is read from the
-    /// library rather than hardcoded, so a Stripe.net bump cannot silently invalidate it.
+    /// A minimal Checkout session event of the given <paramref name="type"/>. The API version is
+    /// read from the library rather than hardcoded, so a Stripe.net bump cannot silently
+    /// invalidate it.
     /// </summary>
-    private static string CheckoutCompletedPayload(string sessionId) =>
+    private static string CheckoutSessionPayload(string type, string sessionId, string paymentStatus) =>
         $$"""
         {
           "id": "evt_test",
           "object": "event",
           "api_version": "{{StripeConfiguration.ApiVersion}}",
-          "type": "checkout.session.completed",
+          "type": "{{type}}",
           "data": {
             "object": {
               "id": "{{sessionId}}",
               "object": "checkout.session",
-              "payment_intent": "pi_test"
+              "payment_intent": "pi_test",
+              "payment_status": "{{paymentStatus}}"
             }
           }
         }
