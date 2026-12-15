@@ -69,6 +69,12 @@
     <!-- EF Core 10 resolves SQLitePCLRaw 2.1.11, which has a high-severity advisory.
          Override it with the current bundle while retaining SQLite for in-memory tests. -->
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
+    <!-- Microsoft.Extensions.* 11.0.0 resolves System.Text.Json 11.0.0, and the IdentityModel
+         packages resolve Microsoft.Bcl.Cryptography 10.0.2; both carry the high-severity .NET
+         advisories GHSA-jhxf-6qff-p2jg and GHSA-mr7c-36pq-2g89. Override them with the patched
+         releases. Every worker and test project references this one, so the pins reach them too. -->
+    <PackageReference Include="System.Text.Json" Version="11.0.1" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup>

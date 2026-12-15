@@ -101,9 +101,15 @@ describe('RecentlyViewedStore', () => {
     events.getEventsBatch.and.returnValue(of([]));
 
     restoreStorage = installMemoryStorage('local');
+
+    // The local buffer drops entries past the retention window, measured from Date.now(). Pin
+    // the clock just after the fixture dates so they never age out as the calendar moves on.
+    jasmine.clock().install();
+    jasmine.clock().mockDate(new Date('2026-09-10T12:00:00Z'));
   });
 
   afterEach(() => {
+    jasmine.clock().uninstall();
     restoreStorage();
     TestBed.resetTestingModule();
   });
