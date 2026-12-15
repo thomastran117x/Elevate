@@ -5,14 +5,25 @@ import {
   writeResponseToNodeResponse,
 } from '@angular/ssr/node';
 import express from 'express';
-import { request as httpRequest } from 'node:http';
+import { type IncomingMessage, request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { join } from 'node:path';
 import type { Duplex } from 'node:stream';
 import { Readable } from 'node:stream';
+import type { TLSSocket } from 'node:tls';
+
+import {
+  buildForwardedHeaders,
+  declaredLengthExceeds,
+  isForwardingHeader,
+  parseMaxBodyBytes,
+  parseTrustedHops,
+} from './proxy-forwarding';
 
 const browserDistFolder = join(import.meta.dirname, '../browser');
 const apiProxyTarget = process.env['API_PROXY_TARGET'] || 'http://localhost:8090';
+const trustedProxyHops = parseTrustedHops(process.env['SSR_TRUSTED_PROXY_HOPS']);
+const maxProxyBodyBytes = parseMaxBodyBytes(process.env['API_PROXY_MAX_BODY_BYTES']);
 const hopByHopHeaders = new Set([
   'connection',
   'content-length',
@@ -28,15 +39,28 @@ const hopByHopHeaders = new Set([
 const app = express();
 const angularApp = new AngularNodeAppEngine();
 
+class PayloadTooLargeError extends Error {}
+
 async function readRequestBody(req: express.Request): Promise<Uint8Array | undefined> {
   if (req.method === 'GET' || req.method === 'HEAD') {
     return undefined;
   }
 
+  if (declaredLengthExceeds(req.headers['content-length'], maxProxyBodyBytes)) {
+    throw new PayloadTooLargeError();
+  }
+
   const chunks: Buffer[] = [];
+  let received = 0;
 
   for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    received += buffer.length;
+    // Chunked bodies declare no length; stop reading as soon as the cap is crossed.
+    if (received > maxProxyBodyBytes) {
+      throw new PayloadTooLargeError();
+    }
+    chunks.push(buffer);
   }
 
   if (chunks.length === 0) {
@@ -46,21 +70,43 @@ async function readRequestBody(req: express.Request): Promise<Uint8Array | undef
   return new Uint8Array(Buffer.concat(chunks));
 }
 
+function forwardedHeadersFor(req: IncomingMessage): Record<string, string> {
+  return buildForwardedHeaders(req.headers, {
+    remoteAddress: req.socket.remoteAddress,
+    encrypted: (req.socket as TLSSocket).encrypted === true,
+    trustedHops: trustedProxyHops,
+  });
+}
+
+/**
+ * Copies the client's headers for the API request, minus hop-by-hop and forwarding headers,
+ * and adds this proxy's own `X-Forwarded-*` values.
+ */
+function upstreamHeaders(req: IncomingMessage): Record<string, string> {
+  const headers: Record<string, string> = {};
+
+  for (const [key, value] of Object.entries(req.headers)) {
+    const lower = key.toLowerCase();
+    if (!value || hopByHopHeaders.has(lower) || lower === 'host' || isForwardingHeader(lower)) {
+      continue;
+    }
+
+    headers[lower] = Array.isArray(value) ? value.join(', ') : value;
+  }
+
+  return {
+    ...headers,
+    ...forwardedHeadersFor(req),
+  };
+}
+
 app.use('/api', async (req, res) => {
   const targetUrl = new URL(req.originalUrl, apiProxyTarget);
-  const headers = new Headers();
+  const headers = new Headers(upstreamHeaders(req));
   const controller = new AbortController();
   const abortUpstream = () => controller.abort();
   res.once('close', abortUpstream);
   res.once('finish', () => res.removeListener('close', abortUpstream));
-
-  for (const [key, value] of Object.entries(req.headers)) {
-    if (!value || hopByHopHeaders.has(key.toLowerCase()) || key.toLowerCase() === 'host') {
-      continue;
-    }
-
-    headers.set(key, Array.isArray(value) ? value.join(', ') : value);
-  }
 
   try {
     const body = await readRequestBody(req);
@@ -101,6 +147,17 @@ app.use('/api', async (req, res) => {
     res.once('close', () => upstreamBody.destroy());
     upstreamBody.pipe(res);
   } catch (error) {
+    if (error instanceof PayloadTooLargeError) {
+      // Close the connection rather than drain a body we refuse to read.
+      res
+        .set('connection', 'close')
+        .status(413)
+        .json({
+          success: false,
+          message: `Request body exceeds the ${maxProxyBodyBytes}-byte proxy limit.`,
+        });
+      return;
+    }
     if (controller.signal.aborted || res.destroyed) {
       return;
     }
@@ -149,7 +206,15 @@ function proxyWebSocketUpgrade(req: express.Request, socket: Duplex, head: Buffe
     port: target.port || (secure ? 443 : 80),
     path: target.pathname + target.search,
     method: 'GET',
-    headers: { ...req.headers, host: target.host },
+    // Keep the upgrade handshake headers (`upgrade`, `connection`, `sec-websocket-*`), but drop
+    // any forwarding header the client supplied and add this proxy's own.
+    headers: {
+      ...Object.fromEntries(
+        Object.entries(req.headers).filter(([key]) => !isForwardingHeader(key)),
+      ),
+      ...forwardedHeadersFor(req),
+      host: target.host,
+    },
   });
 
   const destroyBoth = (): void => {

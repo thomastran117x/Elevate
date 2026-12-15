@@ -27,7 +27,7 @@ npm run build
 npm run serve:ssr:frontend
 ```
 
-The production build produces `dist/frontend/browser/` and `dist/frontend/server/server.mjs`. The built Express server defaults to port 3090, serves Angular SSR/static assets, proxies `/api`, and tunnels hub WebSockets. Configure `PORT`, `API_PROXY_TARGET`, and `NG_ALLOWED_HOSTS` in the server process. Generate public production configuration with `NODE_ENV=production` before building.
+The production build produces `dist/frontend/browser/` and `dist/frontend/server/server.mjs`. The built Express server defaults to port 3090, serves Angular SSR/static assets, proxies `/api`, and tunnels hub WebSockets. Configure `PORT`, `API_PROXY_TARGET`, and `NG_ALLOWED_HOSTS` in the server process. Both proxies replace client-supplied `X-Forwarded-*` headers with the socket's own address and scheme; the SSR server also honours `SSR_TRUSTED_PROXY_HOPS` and caps bodies at `API_PROXY_MAX_BODY_BYTES` (see [forwarded headers](../docs/CONFIGURATION.md#forwarded-headers-and-trusted-proxies)). Generate public production configuration with `NODE_ENV=production` before building.
 
 Hydration enables event replay, disables HTTP transfer caching and incremental hydration, and retains ZoneJS. Preserve browser/server rendering consistency and guard browser-only globals. The supplied Dockerfile runs the dev server, not this built SSR entry; see [deployment](../docs/DEPLOYMENT.md).
 
