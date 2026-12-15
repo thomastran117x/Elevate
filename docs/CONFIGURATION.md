@@ -55,7 +55,7 @@ Linking a provider from security settings reuses the sign-in redirect URIs, `{FR
 | Area                    | Principal settings                                                                                          |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------- |
 | Database                | `DB_CONNECTION_STRING`; app configuration also supports `Database:ConnectionString` and `Database:Provider` |
-| Redis                   | `REDIS_URL` (legacy fallback `REDIS_CONNECTION`)                                                            |
+| Redis                   | `REDIS_URL` (legacy fallback `REDIS_CONNECTION`); also holds the [Data Protection key ring](#data-protection-key-ring) |
 | Search                  | `ELASTICSEARCH_URL`; Elasticsearch options in appsettings                                                   |
 | Kafka                   | `KAFKA_BOOTSTRAP_SERVERS`; worker-specific topic/group/DLQ settings                                         |
 | JWT                     | `JWT_SECRET_ACCESS`, validation-only `JWT_SECRET_ACCESS_PREVIOUS`, `JWT_SECRET_VERIFICATION`; legacy access-secret fallback `JWT_SECRET_KEY`; see [access-token keys](#access-token-signing-keys) |
@@ -124,6 +124,12 @@ Trust exactly the frontend proxy, never a network that untrusted clients can als
 - The Kubernetes manifest trusts the pod network from the `backend-config` ConfigMap. Its `backend-ingress` NetworkPolicy admits only frontend pods to the API, so this needs a CNI that enforces NetworkPolicy.
 
 The refresh, binding, and trusted-device cookies are always `Secure`. The CSRF cookie is `Secure` when the client's request was https, as reported by `X-Forwarded-Proto` from a trusted proxy. Antiforgery refuses an always-`Secure` cookie on plain-http requests, which would break local development.
+
+### Data Protection key ring
+
+Antiforgery (CSRF) tokens are protected by the ASP.NET Core Data Protection key ring. The API keeps it in Redis, in the list `DataProtection-Keys` under the application name `event-api`, in the same Redis as `REDIS_URL`. Every replica therefore accepts a token any other replica issued, and tokens survive restarts and deploys. There is nothing to configure beyond Redis itself.
+
+Redis must persist and must not evict the list. While Redis is unreachable, CSRF-protected requests fail closed instead of falling back to per-process keys. When the API rejects a stale token with `CSRF_VALIDATION_FAILED`, the browser client fetches a new token and retries the request once. Rotation, backup, and loss are described in [key rotation](operations/key-rotation.md#data-protection-key-ring).
 
 ### Production secrets
 
