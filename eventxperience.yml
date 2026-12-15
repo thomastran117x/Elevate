@@ -3,7 +3,11 @@
 #
 #   kubectl -n eventxperience create secret generic backend-secrets #     --from-literal=postgres-password=... #     --from-literal=db-connection-string='Host=postgres;Port=5432;Database=appdb;Username=appuser;Password=...' #     --from-literal=jwt-secret-access=... #     --from-literal=jwt-secret-verification=... #     --from-literal=totp-encryption-key=... #     --from-literal=security-events-hash-key=... #     --from-literal=recovery-code-pepper=... #     --from-literal=azure-storage-connection-string=...
 #
-#   kubectl -n eventxperience create configmap backend-config #     --from-literal=cors-origin=https://app.example.com #     --from-literal=frontend-url=https://app.example.com #     --from-literal=azure-storage-container-name=...
+#   kubectl -n eventxperience create configmap backend-config #     --from-literal=cors-origin=https://app.example.com #     --from-literal=frontend-url=https://app.example.com #     --from-literal=azure-storage-container-name=... #     --from-literal=trusted-proxy-network=<pod CIDR, e.g. 10.244.0.0/16>
+#
+# The backend trusts X-Forwarded-For only from trusted-proxy-network, and the
+# backend-ingress NetworkPolicy below admits only frontend pods, so no other pod
+# can claim a client address. Enforcing it needs a NetworkPolicy-capable CNI.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -311,6 +315,11 @@ spec:
                 configMapKeyRef:
                   name: backend-config
                   key: frontend-url
+            - name: ForwardedHeaders__KnownNetworks__0
+              valueFrom:
+                configMapKeyRef:
+                  name: backend-config
+                  key: trusted-proxy-network
 ---
 apiVersion: v1
 kind: Service
@@ -322,6 +331,25 @@ spec:
     app: backend
   ports:
     - port: 8090
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: backend-ingress
+  namespace: eventxperience
+spec:
+  podSelector:
+    matchLabels:
+      app: backend
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: frontend
+      ports:
+        - port: 8090
 
 ---
 apiVersion: apps/v1
@@ -490,6 +518,14 @@ spec:
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 3090
+          env:
+            - name: API_PROXY_TARGET
+              value: "http://backend:8090"
+            # Read by the built SSR server (the dev-server proxy always acts as the edge). Raise
+            # it to the number of trusted hops if an ingress or load balancer is added in front of
+            # this service; see docs/CONFIGURATION.md.
+            - name: SSR_TRUSTED_PROXY_HOPS
+              value: "0"
 ---
 apiVersion: v1
 kind: Service
