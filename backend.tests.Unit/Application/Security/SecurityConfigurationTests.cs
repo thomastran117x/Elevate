@@ -179,30 +179,56 @@ public class SecurityConfigurationTests
     [Fact]
     public void AddForwardedHeaders_ShouldParseConfiguredProxies_AndNetworks()
     {
-        var services = new ServiceCollection();
-        var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["ForwardedHeaders:KnownProxies:0"] = "10.0.0.1",
-                ["ForwardedHeaders:KnownProxies:1"] = "invalid-ip",
-                ["ForwardedHeaders:KnownNetworks:0"] = "192.168.0.0/24",
-                ["ForwardedHeaders:KnownNetworks:1"] = "bad-network"
-            })
-            .Build();
-
-        services.AddForwardedHeaders(config);
-
-        using var provider = services.BuildServiceProvider();
-        var options = provider.GetRequiredService<IOptions<ForwardedHeadersOptions>>().Value;
+        var options = ForwardedHeadersOptionsFor(new Dictionary<string, string?>
+        {
+            ["ForwardedHeaders:KnownProxies:0"] = " 10.0.0.1 ",
+            ["ForwardedHeaders:KnownProxies:1"] = "",
+            ["ForwardedHeaders:KnownNetworks:0"] = "192.168.0.0/24",
+            ["ForwardedHeaders:KnownNetworks:1"] = "fd00::/8"
+        });
 
         options.ForwardedHeaders.Should().Be(
             ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto);
         options.ForwardLimit.Should().Be(1);
         options.RequireHeaderSymmetry.Should().BeTrue();
-        options.KnownProxies.Should().ContainSingle(ip => ip.Equals(IPAddress.Parse("10.0.0.1")));
-        options.KnownNetworks.Should().Contain(network =>
-            network.Prefix.Equals(IPAddress.Parse("192.168.0.0"))
-            && network.PrefixLength == 24);
+        options.KnownProxies.Should().Contain(IPAddress.Parse("10.0.0.1"));
+        options.KnownIPNetworks.Should().Contain(System.Net.IPNetwork.Parse("192.168.0.0/24"));
+        options.KnownIPNetworks.Should().Contain(System.Net.IPNetwork.Parse("fd00::/8"));
+    }
+
+    [Fact]
+    public void AddForwardedHeaders_ShouldHonourAConfiguredForwardLimit()
+    {
+        var options = ForwardedHeadersOptionsFor(new Dictionary<string, string?>
+        {
+            ["ForwardedHeaders:ForwardLimit"] = "2"
+        });
+
+        options.ForwardLimit.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData("ForwardedHeaders:KnownProxies:0", "invalid-ip", "*KnownProxies entry 'invalid-ip'*")]
+    [InlineData("ForwardedHeaders:KnownNetworks:0", "bad-network", "*KnownNetworks entry 'bad-network'*")]
+    [InlineData("ForwardedHeaders:KnownNetworks:0", "10.0.0.1", "*KnownNetworks entry '10.0.0.1'*")]
+    [InlineData("ForwardedHeaders:ForwardLimit", "0", "*ForwardLimit must be a positive integer*")]
+    [InlineData("ForwardedHeaders:ForwardLimit", "many", "*ForwardLimit must be a positive integer*")]
+    public void AddForwardedHeaders_ShouldRefuseInvalidSettings(string key, string value, string message)
+    {
+        var act = () => ForwardedHeadersOptionsFor(new Dictionary<string, string?> { [key] = value });
+
+        act.Should().Throw<InvalidOperationException>().WithMessage(message);
+    }
+
+    private static ForwardedHeadersOptions ForwardedHeadersOptionsFor(Dictionary<string, string?> settings)
+    {
+        var services = new ServiceCollection();
+        var config = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+
+        services.AddForwardedHeaders(config);
+
+        using var provider = services.BuildServiceProvider();
+        return provider.GetRequiredService<IOptions<ForwardedHeadersOptions>>().Value;
     }
 
     [Fact]
