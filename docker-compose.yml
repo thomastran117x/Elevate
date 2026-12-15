@@ -84,7 +84,11 @@ services:
     depends_on:
       - backend
     networks:
-      - event-network
+      event-network:
+        # Fixed so the backend can trust this one address for X-Forwarded-For. Trusting the
+        # whole subnet would also trust the Docker gateway, which host clients reach the
+        # published backend port through, and let them choose their own address.
+        ipv4_address: "${FRONTEND_IPV4_ADDRESS:-10.203.0.10}"
 
   backend:
     container_name: event-backend
@@ -119,6 +123,8 @@ services:
       FEATURE_STORAGE_QUARANTINE_INLINE: "${FEATURE_STORAGE_QUARANTINE_INLINE:-false}"
       FRONTEND_URL: "${FRONTEND_URL:-http://localhost:3090}"
       Cors__Origins__0: "${CORS_ORIGIN:-http://localhost:3090}"
+      # The frontend proxy replaces client forwarding headers with its own; trust only it.
+      ForwardedHeaders__KnownProxies__0: "${FRONTEND_IPV4_ADDRESS:-10.203.0.10}"
       # OAuth. The backend reads MS_CLIENT_ID; the single source var is MSAL_CLIENT_ID
       # (also consumed by the frontend), mapped here.
       MS_CLIENT_ID: "${MSAL_CLIENT_ID:-}"
@@ -630,6 +636,9 @@ services:
 networks:
   event-network:
     driver: bridge
+    ipam:
+      config:
+        - subnet: "${EVENT_NETWORK_SUBNET:-10.203.0.0/24}"
 
 volumes:
   postgres_data:

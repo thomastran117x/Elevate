@@ -35,6 +35,10 @@ The frontend generator runs in `frontend/` and uses dotenv's local `.env` plus p
 | `FRONTEND_API_PROXY_TARGET` | Compose override for its proxy upstream                                |
 | `BACKEND_PORT`              | Compose maps this to backend `PORT` (default 8090)                     |
 | `NG_ALLOWED_HOSTS`          | SSR allowed hostnames, comma-separated without ports                   |
+| `SSR_TRUSTED_PROXY_HOPS`    | Proxies in front of the SSR server trusted to append `X-Forwarded-*` (default 0); see [forwarded headers](#forwarded-headers-and-trusted-proxies) |
+| `API_PROXY_MAX_BODY_BYTES`  | Largest request body the SSR `/api` proxy accepts, in bytes (default 6 MiB); larger bodies get 413 |
+| `FRONTEND_IPV4_ADDRESS`     | Compose: the frontend's fixed address, which the backend trusts as its proxy (default `10.203.0.10`) |
+| `EVENT_NETWORK_SUBNET`      | Compose: the application network's subnet (default `10.203.0.0/24`); must contain `FRONTEND_IPV4_ADDRESS` |
 
 Backend URL selection reads `PORT`, then `ASPNETCORE_PORT`, then 8090. The built frontend SSR server reads `PORT`, defaulting to 3090; the Angular dev server is configured at 3090. See [setup's address table](SETUP.md#full-docker-stack) for exposed infrastructure ports and the Kafka advertised-listener limitation.
 
@@ -95,6 +99,31 @@ Backend gates remove disabled MVC actions/controllers from discovery and OpenAPI
 Use strong deployment-specific JWT secrets and a valid `AUTH_TOTP_ENCRYPTION_KEY` rather than development fallbacks; see [production secrets](#production-secrets). SMS enrollment, enforcement, and step-up are controlled by `AUTH_SMS_MFA_ENROLLMENT_ENABLED`, `AUTH_SMS_MFA_ENFORCEMENT_ENABLED`, and `AUTH_SMS_MFA_STEP_UP_SMS_ENABLED`. TOTP has `AUTH_TOTP_MFA_ENROLLMENT_ENABLED` and `AUTH_TOTP_MFA_STEP_UP_ENABLED`; its secrets are encrypted at rest as described in [TOTP secret encryption](#totp-secret-encryption).
 
 Appsettings sections configure CORS, forwarded headers, request timeouts, rate limiting, profile username cooldown, version retention, recurrence, image upload limits, image processing, and orphan-blob cleanup. `Profile__UsernameChangeCooldownDays` is the normal nested override; Compose maps the template's uppercase `PROFILE__USERNAMECHANGECOOLDOWNDAYS` into it. Inspect options classes for accepted names and defaults rather than assuming all keys are flattened template variables.
+
+### Forwarded headers and trusted proxies
+
+Browsers reach the API through the frontend server, which proxies `/api` and its WebSocket upgrades. That is the built SSR server (`src/server.ts`), or the dev-server proxy (`proxy.conf.mjs`) under `ng serve` and Compose. The API sees the proxy as its TCP peer, so it must learn the client's address and scheme from `X-Forwarded-For` and `X-Forwarded-Proto`. Rate limits, the authentication abuse controls, CAPTCHA escalation, device records, and the hashed source address and masked network in security events and history all use that address.
+
+The frontend proxy drops every forwarding header the client sent (`Forwarded`, `X-Forwarded-*`, `X-Real-IP`, and similar). It then sends a single-entry `X-Forwarded-For` and `X-Forwarded-Proto`, plus `X-Forwarded-Host`.
+
+When a load balancer or ingress that you control sits in front of the built SSR server, set `SSR_TRUSTED_PROXY_HOPS` to the number of such hops. The SSR server then takes the client from that many entries from the right of the inbound `X-Forwarded-For` chain, and the scheme from the matching `X-Forwarded-Proto` entry. Entries further left were written by the client and are ignored. The dev-server proxy always treats itself as the edge.
+
+The API applies the forwarded values only when the request comes from a trusted proxy:
+
+| Setting                            | Meaning |
+| ---------------------------------- | ------- |
+| `ForwardedHeaders:KnownProxies`    | Proxy IP addresses, for example `ForwardedHeaders__KnownProxies__0=10.203.0.10` |
+| `ForwardedHeaders:KnownNetworks`   | Proxy networks in CIDR form, for example `ForwardedHeaders__KnownNetworks__0=10.244.0.0/16` |
+| `ForwardedHeaders:ForwardLimit`    | Entries to process (default 1). Keep 1 behind the frontend proxy, which always sends one entry. |
+
+Both headers must be present with the same number of entries, or neither is applied. Loopback is always trusted. An invalid entry stops startup. If neither list is set outside development, the API logs a warning at startup, and every request behind a proxy then appears to come from the proxy.
+
+Trust exactly the frontend proxy, never a network that untrusted clients can also send from:
+
+- Compose pins the frontend to `FRONTEND_IPV4_ADDRESS` on a fixed subnet and trusts that address only. The Docker gateway, which host clients use to reach the published backend port, stays untrusted. The default `10.203.0.0/24` lies outside Docker's default address pools. If it collides with a local network, set both `EVENT_NETWORK_SUBNET` and `FRONTEND_IPV4_ADDRESS`. An existing stack must be recreated with `docker compose down` (without `-v`) before the new network settings apply.
+- The Kubernetes manifest trusts the pod network from the `backend-config` ConfigMap. Its `backend-ingress` NetworkPolicy admits only frontend pods to the API, so this needs a CNI that enforces NetworkPolicy.
+
+The refresh, binding, and trusted-device cookies are always `Secure`. The CSRF cookie is `Secure` when the client's request was https, as reported by `X-Forwarded-Proto` from a trusted proxy. Antiforgery refuses an always-`Secure` cookie on plain-http requests, which would break local development.
 
 ### Production secrets
 

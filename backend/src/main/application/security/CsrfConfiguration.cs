@@ -58,7 +58,10 @@ namespace backend.main.application.security
                 options.Cookie.HttpOnly = false;
 
                 options.Cookie.SameSite = SameSiteMode.Strict;
-                // SameAsRequest: secure over HTTPS (production), works over HTTP (local dev)
+                // SameAsRequest: Secure whenever the client's request was https. Behind the
+                // SSR proxy that relies on X-Forwarded-Proto from a trusted proxy (see
+                // ForwardedHeadersConfiguration). Antiforgery refuses Always on an http request,
+                // which would break CSRF entirely for local http development.
                 options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
             });
 
