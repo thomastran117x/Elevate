@@ -18,6 +18,8 @@ using Microsoft.AspNetCore.SignalR;
 
 using Serilog;
 
+ContainerExitOnUnhandledException.Register();
+
 Logger.Configure(o =>
 {
     o.EnableFileLogging = true;
