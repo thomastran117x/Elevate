@@ -27,12 +27,12 @@
     <PackageReference Include="BCrypt.Net-Next" Version="4.2.0" />
     <PackageReference Include="Confluent.Kafka" Version="2.16.0" />
     <PackageReference Include="DotNetEnv" Version="3.2.0" />
-    <PackageReference Include="Elastic.Clients.Elasticsearch" Version="8.19.29" />
+    <PackageReference Include="Elastic.Clients.Elasticsearch" Version="8.19.30" />
     <PackageReference Include="Fido2" Version="4.3.3" />
-    <PackageReference Include="Google.Apis.Auth" Version="1.79.0" />
+    <PackageReference Include="Google.Apis.Auth" Version="1.80.0" />
     <!-- Managed Argon2id for password hashing; BCrypt.Net-Next stays to verify legacy hashes. -->
     <PackageReference Include="Konscious.Security.Cryptography.Argon2" Version="1.3.1" />
-    <PackageReference Include="MailKit" Version="5.1.0" />
+    <PackageReference Include="MailKit" Version="5.1.1" />
     <!-- MimeKit resolves a vulnerable 10.0.0 release transitively through MailKit.
          Override it with the patched .NET 10 package. -->
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="11.0.1" />
@@ -61,10 +61,10 @@
     <PackageReference Include="Polly" Version="8.9.1" />
     <PackageReference Include="Serilog.AspNetCore" Version="11.0.1" />
     <PackageReference Include="Serilog.Sinks.Console" Version="6.1.2" />
-    <PackageReference Include="StackExchange.Redis" Version="3.5.0" />
+    <PackageReference Include="StackExchange.Redis" Version="3.6.0" />
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.25.0" />
     <PackageReference Include="Azure.Storage.Blobs" Version="12.30.2" />
-    <PackageReference Include="Stripe.net" Version="53.2.1" />
+    <PackageReference Include="Stripe.net" Version="53.3.0" />
     <PackageReference Include="Otp.NET" Version="1.4.1" />
     <!-- EF Core 10 resolves SQLitePCLRaw 2.1.11, which has a high-severity advisory.
          Override it with the current bundle while retaining SQLite for in-memory tests. -->
